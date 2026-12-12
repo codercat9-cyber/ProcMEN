@@ -10,7 +10,7 @@ obj/
 *.swo
 *.pdb
 
-# Published / packaged artifacts
+# Packaged artifacts (но публикуемые релизы оставляем в publish/ — их не коммитим в git)
 publish/
 *.zip
 *.msi
