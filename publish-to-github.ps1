@@ -161,17 +161,39 @@ if ($remotes -contains 'origin') {
 Write-Ok "origin → $cleanUrl"
 
 # 10. Push
+# ErrorActionPreference=Stop ломает git: git честно пишет в stderr
+# «branch 'main' set up to track...» даже при успешном push, и это
+# трактуется как terminating error. Поэтому для этого блока — Continue.
 Write-Step "Пушу ветку '$Branch' (+ теги) ..."
+$pushFailed = $false
+$pushMsg = ''
+$oldPref = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 try {
-    & git push -u origin $Branch 2>&1 | ForEach-Object { Write-Host "   $_" }
-    if ($LASTEXITCODE -ne 0) { throw "git push вернул код $LASTEXITCODE" }
-    & git push origin --tags 2>&1 | ForEach-Object { Write-Host "   $_" }
-    Write-Ok 'push завершён'
-} catch {
-    # оставляем чистый URL чтобы токен не светился
-    & git remote set-url origin $cleanUrl | Out-Null
-    Write-Fail "push не прошёл: $($_.Exception.Message)"
+    $pushOut = & git push -u origin $Branch 2>&1
+    foreach ($line in $pushOut) { Write-Host "   $line" }
+    if ($LASTEXITCODE -ne 0) {
+        $pushFailed = $true
+        $pushMsg = "git push вернул код $LASTEXITCODE. Последняя строка: '$($pushOut | Select-Object -Last 1)'"
+    }
+
+    if (-not $pushFailed) {
+        $tagsOut = & git push origin --tags 2>&1
+        foreach ($line in $tagsOut) { Write-Host "   $line" }
+        if ($LASTEXITCODE -ne 0) {
+            # Теги без push_tags права — не критично, просто предупреждение.
+            Write-Warn2 "push тегов вернул код $LASTEXITCODE (игнорирую — ветка главнее)"
+        }
+    }
+} finally {
+    $ErrorActionPreference = $oldPref
 }
+
+if ($pushFailed) {
+    & git remote set-url origin $cleanUrl | Out-Null
+    Write-Fail "push не прошёл: $pushMsg"
+}
+Write-Ok 'push завершён (или ветка уже актуальна)'
 
 # 11. Снимаем токен из origin (токен не должен лежать в .git/config)
 Write-Step 'Убираю токен из origin URL ...'
@@ -193,23 +215,25 @@ try {
     }
 } catch { Write-Fail "не смог получить удалённый ref: $($_.Exception.Message)" }
 
-# 13. Сверяем счётчик коммитов
-Write-Step 'Сверяю число коммитов ...'
+# 13. Сверяем счётчик коммитов (bonus-проверка; HEAD-сверка выше
+#     уже гарантирует консистентность. Link-заголовок на PS 5 ведёт
+#     себя по-разному, поэтому обёрнуто и ошибка идёт в info.)
 $localCount = (& git rev-list --count $Branch).Trim()
+Write-Step "Локальных коммитов в ветке '$Branch': $localCount"
 try {
-    $commits = Invoke-RestMethod -Uri "$repoUrl/commits?sha=$Branch&per_page=1" -Headers $headers -TimeoutSec 15
-    # В ответе один коммит; всего — через заголовок Link либо API пагинацией. Быстрее — через /stats.
-    # Используем graphql-альтернативу: GET /commits с per_page=1 + Link rel=last.
-    $resp = Invoke-WebRequest -Uri "$repoUrl/commits?sha=$Branch&per_page=1" -Headers $headers -TimeoutSec 15
-    $link = $resp.Headers.Link
-    $remoteCount = 1
-    if ($link -match '&page=(\d+)>; rel="last"') { $remoteCount = [int]$Matches[1] }
-    if ([int]$localCount -eq $remoteCount) {
-        Write-Ok "коммитов локально=$localCount, удалённо=$remoteCount"
+    $resp = Invoke-WebRequest -Uri "$repoUrl/commits?sha=$Branch&per_page=1" -Headers $headers -TimeoutSec 15 -UseBasicParsing
+    $raw = $resp.RawContent
+    if ($raw -and $raw -match 'Link:[^\r\n]*[?&]page=(\d+)[^>]*>;\s*rel="last"') {
+        $remoteCount = [int]$Matches[1]
+        if ([int]$localCount -eq $remoteCount) {
+            Write-Ok "удалённых коммитов: $remoteCount (совпадает)"
+        } else {
+            Write-Warn2 "удалённо=$remoteCount vs локально=$localCount (норм, если на GitHub были PR)"
+        }
     } else {
-        Write-Warn2 "коммитов локально=$localCount, удалённо=$remoteCount (могут быть PR/мерджи на стороне GitHub)"
+        Write-Host "   (API не вернул Link-заголовок — коммитов немного, счётчик пропускаем)" -ForegroundColor DarkGray
     }
-} catch { Write-Warn2 "не смог посчитать удалённо: $($_.Exception.Message)" }
+} catch { Write-Host "   (счётчик коммитов пропущен: $($_.Exception.Message))" -ForegroundColor DarkGray }
 
 # 14. Итог
 Write-Host ''
