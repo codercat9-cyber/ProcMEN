@@ -287,6 +287,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
+            Logger.Error("ReloadAllAsync упал", ex);
             StatusText.Text = "ошибка: " + ex.Message;
         }
         finally
@@ -347,7 +348,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             UpdateCount();
             UpdateStats();
         }
-        catch { /* тихий авто-рефреш — молчим */ }
+        catch (Exception ex) { Logger.Warn("ReloadProcessesQuietAsync: " + ex.Message); }
         finally { _isReloading = false; }
     }
 
@@ -388,7 +389,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             else
                 StatusText.Text = "файл не найден: " + path;
         }
-        catch (Exception ex) { StatusText.Text = "explorer: " + ex.Message; }
+        catch (Exception ex) { Logger.Error("Reveal в Explorer упал", ex); StatusText.Text = "explorer: " + ex.Message; }
     }
 
     private void OnCopyPathClick(object sender, RoutedEventArgs e)
@@ -396,7 +397,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var path = GetContextPath(sender);
         if (string.IsNullOrWhiteSpace(path)) return;
         try { Clipboard.SetText(path); StatusText.Text = "скопировано: " + path; }
-        catch (Exception ex) { StatusText.Text = "буфер: " + ex.Message; }
+        catch (Exception ex) { Logger.Warn("Clipboard.SetText(path) упал: " + ex.Message); StatusText.Text = "буфер: " + ex.Message; }
     }
 
     private void OnCopyPidClick(object sender, RoutedEventArgs e)
@@ -404,7 +405,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (sender is FrameworkElement fe && fe.DataContext is ProcessItem p)
         {
             try { Clipboard.SetText(p.Pid.ToString()); StatusText.Text = "PID " + p.Pid + " скопирован"; }
-            catch (Exception ex) { StatusText.Text = "буфер: " + ex.Message; }
+            catch (Exception ex) { Logger.Warn("Clipboard.SetText(PID) упал: " + ex.Message); StatusText.Text = "буфер: " + ex.Message; }
         }
     }
 
@@ -487,6 +488,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
+        Logger.Info($"экспорт CSV с вкладки {Tabs.SelectedIndex}");
         var tab = Tabs.SelectedIndex;
         string defaultName = tab switch
         {
@@ -540,9 +542,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     break;
                 }
             }
+            Logger.Info($"экспортировано {count} строк в {dlg.FileName}");
             StatusText.Text = $"экспортировано {count} строк → {dlg.FileName}";
         }
-        catch (Exception ex) { StatusText.Text = "экспорт: " + ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.Error("экспорт CSV упал", ex);
+            StatusText.Text = "экспорт: " + ex.Message;
+        }
     }
 
     private async System.Threading.Tasks.Task ReloadProcessesAsync()
@@ -577,6 +584,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
+            Logger.Error("Elevate (runas) упал", ex);
             StatusText.Text = "не удалось поднять права: " + ex.Message;
         }
     }
@@ -614,7 +622,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             ProcessService.Suspend(p);
             StatusText.Text = $"процесс {p.Name} (PID {p.Pid}) поставлен на паузу";
         }
-        catch (Exception ex) { StatusText.Text = "не удалось поставить на паузу: " + ex.Message; }
+        catch (Exception ex) { Logger.Error($"Suspend PID {p.Pid} упал", ex); StatusText.Text = "не удалось поставить на паузу: " + ex.Message; }
     }
 
     private void OnResumeClick(object sender, RoutedEventArgs e)
@@ -625,7 +633,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             ProcessService.Resume(p);
             StatusText.Text = $"процесс {p.Name} (PID {p.Pid}) возобновлён";
         }
-        catch (Exception ex) { StatusText.Text = "не удалось возобновить: " + ex.Message; }
+        catch (Exception ex) { Logger.Error($"Resume PID {p.Pid} упал", ex); StatusText.Text = "не удалось возобновить: " + ex.Message; }
     }
 
     // --- ЗАПРЕТ ЗАПУСКА (IFEO) ---
@@ -654,7 +662,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 });
             }
         }
-        catch (Exception ex) { StatusText.Text = "запреты: " + ex.Message; }
+        catch (Exception ex) { Logger.Error("ReloadBlocked упал", ex); StatusText.Text = "запреты: " + ex.Message; }
     }
 
     private void OnBlockRefreshClick(object sender, RoutedEventArgs e) => ReloadBlocked();
@@ -687,9 +695,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (UnauthorizedAccessException)
         {
+            Logger.Warn($"IFEO Block {exeName}: нет прав HKLM");
             StatusText.Text = "нет прав для IFEO (нужен HKLM). Нажми «Перезапустить от админа».";
         }
-        catch (Exception ex) { StatusText.Text = "блокировка: " + ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.Error($"IFEO Block {exeName} упал", ex);
+            StatusText.Text = "блокировка: " + ex.Message;
+        }
     }
 
     private void OnUnblockClick(object sender, RoutedEventArgs e)
@@ -703,9 +716,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (UnauthorizedAccessException)
         {
+            Logger.Warn($"IFEO Unblock {item.ExeName}: нет прав HKLM");
             StatusText.Text = "нет прав для IFEO. Перезапусти от админа.";
         }
-        catch (Exception ex) { StatusText.Text = "разблокировка: " + ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.Error($"IFEO Unblock {item.ExeName} упал", ex);
+            StatusText.Text = "разблокировка: " + ex.Message;
+        }
     }
 
     private void OnBlockAddClick(object sender, RoutedEventArgs e)
@@ -748,9 +766,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (UnauthorizedAccessException)
         {
+            Logger.Warn($"IFEO Block (manual) {name}: нет прав HKLM");
             StatusText.Text = "нет прав для IFEO. Перезапусти от админа.";
         }
-        catch (Exception ex) { StatusText.Text = "блокировка: " + ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.Error($"IFEO Block (manual) {name} упал", ex);
+            StatusText.Text = "блокировка: " + ex.Message;
+        }
     }
 
     private async void OnKillClick(object sender, RoutedEventArgs e)
@@ -770,7 +793,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             StatusText.Text = $"процесс {p.Name} (PID {p.Pid}) убит";
             await System.Threading.Tasks.Task.Yield();
         }
-        catch (Exception ex) { StatusText.Text = "не удалось убить: " + ex.Message; }
+        catch (Exception ex) { Logger.Error($"Kill PID {p.Pid} ({p.Name}) упал", ex); StatusText.Text = "не удалось убить: " + ex.Message; }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

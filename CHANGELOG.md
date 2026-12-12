@@ -12,6 +12,26 @@
 
 ---
 
+## [2026-12-12] — Файловый логгер с номерами строк
+
+### Добавлено
+- **`Services/Logger.cs`** — thread-safe файловый логгер в `%LocalAppData%\ProcMEN\procmen.log` с ротацией при 5 МБ (одна копия `.old`). Методы `Info`/`Warn`/`Error(ex)`/`Fatal(ex)`.
+- **Атрибуты `CallerFilePath`/`CallerLineNumber`/`CallerMemberName`** — каждая запись содержит имя файла, номер строки и метод вызывающего кода без reflection. Пример: `App.xaml.cs:23 (.ctor)`.
+- **Полный `ex.ToString()`** для exceptions — включает цепочку `InnerException`, тип, сообщение, и stack trace с именами файлов и номерами строк (из portable PDB). Отформатировано псевдо-деревом `├─ │ └─`.
+- **Баннер в начале сессии** через `Logger.MarkSessionStart(version)` — время запуска, PID, версия, OS, число ядер, флаг Admin.
+- **Все три глобальных обработчика в `App.xaml.cs`** пишут в лог с `FATAL`/`ERROR` перед показом MessageBox. В MessageBox добавлен путь к логу — можно скинуть при баг-репорте.
+- **Все `catch (Exception)` в `MainWindow.xaml.cs`** инструментированы `Logger.Error`/`Warn` с контекстом (какая операция, PID, exe-имя).
+- **Portable PDB встроен в single-file publish** через `IncludeSymbolsInSingleFile=true` + `DebugType=portable` — номера строк в stack trace работают и в Release-сборке.
+
+### Фиксы наблюдения
+- Windows Event Log на падении молчал — значит падение всегда ловил `DispatcherUnhandledException` и MessageBox. Без файлового лога мы не видели что случилось. Теперь любое падение будет в `procmen.log`.
+
+### Проверено
+- `dotnet build` — 0 ошибок, 0 предупреждений.
+- Smoke-run 8 сек (PID 4120, 193 МБ, admin): лог создан, баннер записан, формат записей корректный.
+
+---
+
 ## [2026-12-12] — Лицензия MIT и скрипт публикации на GitHub
 
 ### Добавлено

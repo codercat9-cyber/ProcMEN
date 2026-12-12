@@ -27,3 +27,15 @@ ehthumbs.db
 *.log
 TestResults/
 *.runsettings.local
+
+# Секреты и токены — НИКОГДА в репозиторий
+token.txt
+token*.txt
+*.token
+.env
+.env.*
+secrets/
+*secret*
+*TOKEN*
+github-token*
+pat.txt

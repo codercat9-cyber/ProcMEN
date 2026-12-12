@@ -1,8 +1,12 @@
-# HANDOFF — состояние на 2026-12-12 (восьмой сеанс)
+# HANDOFF — состояние на 2026-12-12 (девятый сеанс)
 
 ## Текущее состояние
 
-**Готов к публикации на GitHub.** Добавлена лицензия MIT (открытый код), скрипт `publish-to-github.ps1` для безопасной публикации через Personal Access Token с автопроверками на каждом шаге. Скрипт парсится без ошибок (`PARSE OK`). Push делается самим пользователем — автоматически из агента ничего на GitHub не улетает.
+**Файловый логгер с номерами строк.** Пользователь жаловался что приложение «закрылось и сдохло», Windows Event Log молчал (значит падение поймано `DispatcherUnhandledException`, но мы забыли писать в файл). Добавлен `Logger` → `%LocalAppData%\ProcMEN\procmen.log` с автоматической ротацией при 5 МБ.
+
+Каждая запись: `[2026-12-12 19:58:46.731] [INFO ] [T#01] App.xaml.cs:23 (.ctor)  текст`. Файл/строка/метод берутся через `CallerFilePath`/`CallerLineNumber`/`CallerMemberName` — компилятор проставляет сам, без reflection. Для exception пишется полный `ex.ToString()` с inner exceptions и номерами строк из portable PDB.
+
+Все три глобальных обработчика (`DispatcherUnhandledException`, `AppDomain.UnhandledException`, `TaskScheduler.UnobservedTaskException`) пишут в лог с уровнем `FATAL`/`ERROR`. Все `catch (Exception)` в `MainWindow` пишут `Error`/`Warn`. Portable PDB встраивается в single-file publish через `IncludeSymbolsInSingleFile=true` — stack trace с номерами строк есть и в Release.
 
 ## Что сделано
 
