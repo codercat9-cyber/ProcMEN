@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -9,6 +10,9 @@ using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Threading;
+using ProcMEN.Converters;
 using ProcMEN.Models;
 using ProcMEN.Services;
 
@@ -22,16 +26,50 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string _filter = "";
     private bool _onlyBackground;
 
+    private readonly DispatcherTimer _searchDebounce;
+    private readonly DispatcherTimer _processAutoRefresh;
+
+    public ICommand RefreshCommand { get; }
+    public ICommand FocusSearchCommand { get; }
+    public ICommand DeleteSelectedCommand { get; }
+    public ICommand ClearSearchCommand { get; }
+    public ICommand Tab1Command { get; }
+    public ICommand Tab2Command { get; }
+
     public MainWindow()
     {
         InitializeComponent();
+
+        RefreshCommand        = new RelayCommand(async () => await ReloadAllAsync());
+        FocusSearchCommand    = new RelayCommand(() => { SearchBox.Focus(); SearchBox.SelectAll(); });
+        DeleteSelectedCommand = new RelayCommand(DeleteSelected);
+        ClearSearchCommand    = new RelayCommand(() => SearchBox.Text = "");
+        Tab1Command           = new RelayCommand(() => Tabs.SelectedIndex = 0);
+        Tab2Command           = new RelayCommand(() => Tabs.SelectedIndex = 1);
+
         DataContext = this;
 
+        _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _searchDebounce.Tick += (_, _) =>
+        {
+            _searchDebounce.Stop();
+            ApplyFilters();
+            UpdateCount();
+        };
+
+        _processAutoRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _processAutoRefresh.Tick += async (_, _) =>
+        {
+            if (Tabs.SelectedIndex == 1 && !_isReloading)
+                await ReloadProcessesQuietAsync();
+        };
+
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionText.Text = $"ProcMEN {ver?.Major}.{ver?.Minor} · WPF · .NET 8";
+        VersionText.Text = $"ProcMEN {ver?.Major}.{ver?.Minor} · WPF · .NET 8  ·  F5 обновить · Ctrl+F поиск · Del убить/откл.";
 
         UpdateAdminBadge();
-        Loaded += async (_, _) => await ReloadAllAsync();
+        Loaded += async (_, _) => { await ReloadAllAsync(); _processAutoRefresh.Start(); };
+        Closing += (_, _) => { _processAutoRefresh.Stop(); _searchDebounce.Stop(); };
     }
 
     private bool IsAdmin
@@ -57,8 +95,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    private bool _isReloading;
+
     private async System.Threading.Tasks.Task ReloadAllAsync()
     {
+        if (_isReloading) return;
+        _isReloading = true;
         StatusText.Text = "сканирую...";
         RefreshButton.IsEnabled = false;
 
@@ -88,7 +130,36 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         finally
         {
             RefreshButton.IsEnabled = true;
+            _isReloading = false;
         }
+    }
+
+    private async System.Threading.Tasks.Task ReloadProcessesQuietAsync()
+    {
+        if (_isReloading) return;
+        _isReloading = true;
+        try
+        {
+            var procs = await ProcessService.ScanAsync(_onlyBackground);
+            // точечное обновление — не трогаем выделение
+            var byPid = procs.ToDictionary(p => p.Pid);
+            // убираем исчезнувшие
+            for (int i = Processes.Count - 1; i >= 0; i--)
+                if (!byPid.ContainsKey(Processes[i].Pid))
+                    Processes.RemoveAt(i);
+            // обновляем память у существующих, добавляем новые
+            var existing = Processes.ToDictionary(p => p.Pid);
+            foreach (var fresh in procs)
+            {
+                if (existing.TryGetValue(fresh.Pid, out var cur))
+                    cur.MemoryBytes = fresh.MemoryBytes;
+                else
+                    Processes.Add(fresh);
+            }
+            UpdateCount();
+        }
+        catch { /* тихий авто-рефреш — молчим */ }
+        finally { _isReloading = false; }
     }
 
     // --- ФИЛЬТРЫ ---
@@ -96,8 +167,67 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
         _filter = (SearchBox.Text ?? "").Trim();
-        ApplyFilters();
-        UpdateCount();
+        _searchDebounce.Stop();
+        _searchDebounce.Start();
+    }
+
+    private void DeleteSelected()
+    {
+        if (Tabs.SelectedIndex == 0 && AutostartList.SelectedItem is AutostartItem a)
+        {
+            OnAutostartToggleClick(
+                new CheckBox { IsChecked = a.IsEnabled, Tag = a },
+                new RoutedEventArgs());
+        }
+        else if (Tabs.SelectedIndex == 1 && ProcessList.SelectedItem is ProcessItem p)
+        {
+            OnKillClick(new Button { Tag = p }, new RoutedEventArgs());
+        }
+    }
+
+    // Контекстное меню строк
+    private void OnRevealClick(object sender, RoutedEventArgs e)
+    {
+        var path = GetContextPath(sender);
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            if (File.Exists(path))
+                Process.Start("explorer.exe", $"/select,\"{path}\"");
+            else if (Directory.Exists(path))
+                Process.Start("explorer.exe", $"\"{path}\"");
+            else
+                StatusText.Text = "файл не найден: " + path;
+        }
+        catch (Exception ex) { StatusText.Text = "explorer: " + ex.Message; }
+    }
+
+    private void OnCopyPathClick(object sender, RoutedEventArgs e)
+    {
+        var path = GetContextPath(sender);
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try { Clipboard.SetText(path); StatusText.Text = "скопировано: " + path; }
+        catch (Exception ex) { StatusText.Text = "буфер: " + ex.Message; }
+    }
+
+    private void OnCopyPidClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.DataContext is ProcessItem p)
+        {
+            try { Clipboard.SetText(p.Pid.ToString()); StatusText.Text = "PID " + p.Pid + " скопирован"; }
+            catch (Exception ex) { StatusText.Text = "буфер: " + ex.Message; }
+        }
+    }
+
+    private static string? GetContextPath(object sender)
+    {
+        if (sender is not FrameworkElement fe) return null;
+        return fe.DataContext switch
+        {
+            AutostartItem a => a.ExePath ?? a.Command,
+            ProcessItem p => p.ExePath,
+            _ => null
+        };
     }
 
     private void OnOnlyBackgroundClick(object sender, RoutedEventArgs e)

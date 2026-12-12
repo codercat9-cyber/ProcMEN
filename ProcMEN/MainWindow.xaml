@@ -9,7 +9,17 @@
         WindowStartupLocation="CenterScreen"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
-        UseLayoutRounding="True">
+        UseLayoutRounding="True"
+        Icon="{StaticResource AppIcon}">
+
+    <Window.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding RefreshCommand}"/>
+        <KeyBinding Key="F" Modifiers="Control" Command="{Binding FocusSearchCommand}"/>
+        <KeyBinding Key="Delete" Command="{Binding DeleteSelectedCommand}"/>
+        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}"/>
+        <KeyBinding Key="D1" Modifiers="Control" Command="{Binding Tab1Command}"/>
+        <KeyBinding Key="D2" Modifiers="Control" Command="{Binding Tab2Command}"/>
+    </Window.InputBindings>
 
     <Window.Resources>
         <CollectionViewSource x:Key="AutostartView" Source="{Binding Autostart}"/>
@@ -112,6 +122,12 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="{x:Type models:AutostartItem}">
                                         <Grid Height="{StaticResource RowHeight}">
+                                            <Grid.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Открыть папку с файлом" Click="OnRevealClick"/>
+                                                    <MenuItem Header="Копировать путь" Click="OnCopyPathClick"/>
+                                                </ContextMenu>
+                                            </Grid.ContextMenu>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="40"/>
                                                 <ColumnDefinition Width="2*"/>
@@ -188,6 +204,13 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="{x:Type models:ProcessItem}">
                                         <Grid Height="{StaticResource RowHeight}">
+                                            <Grid.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Открыть папку с файлом" Click="OnRevealClick"/>
+                                                    <MenuItem Header="Копировать путь" Click="OnCopyPathClick"/>
+                                                    <MenuItem Header="Копировать PID" Click="OnCopyPidClick"/>
+                                                </ContextMenu>
+                                            </Grid.ContextMenu>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="40"/>
                                                 <ColumnDefinition Width="2*"/>
