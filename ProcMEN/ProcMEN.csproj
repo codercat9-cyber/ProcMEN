@@ -9,7 +9,15 @@
     <RootNamespace>ProcMEN</RootNamespace>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico"/>
+  </ItemGroup>
+
+  <PropertyGroup>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>

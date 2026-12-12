@@ -33,24 +33,6 @@
 
     <sys:Double x:Key="RowHeight">44</sys:Double>
 
-    <!-- ИКОНКА ПРИЛОЖЕНИЯ: круглый треугольник play на акцентном фоне -->
-    <DrawingImage x:Key="AppIcon">
-        <DrawingImage.Drawing>
-            <DrawingGroup>
-                <GeometryDrawing Brush="{StaticResource AccentBrush}">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="0,0,64,64" RadiusX="14" RadiusY="14"/>
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <GeometryDrawing Brush="#FF101216">
-                    <GeometryDrawing.Geometry>
-                        <PathGeometry Figures="M 23,18 L 47,32 L 23,46 Z"/>
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-            </DrawingGroup>
-        </DrawingImage.Drawing>
-    </DrawingImage>
-
     <!-- БАЗОВЫЙ ТЕКСТ -->
     <Style TargetType="{x:Type TextBlock}">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
