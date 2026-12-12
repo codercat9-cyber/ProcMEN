@@ -23,6 +23,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 {
     public ObservableCollection<AutostartItem> Autostart { get; } = new();
     public ObservableCollection<ProcessItem>   Processes { get; } = new();
+    public ObservableCollection<BlockedItem>   Blocked   { get; } = new();
 
     private string _filter = "";
     private bool _onlyBackground;
@@ -81,6 +82,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             await ReloadAllAsync();
             ApplyGrouping();
+            ApplyAutostartSort();
+            ApplyProcessSort();
+            UpdateSortIndicators();
             _processAutoRefresh.Start();
         };
         Closing += (_, _) =>
@@ -134,6 +138,93 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             av.View.GroupDescriptions.Add(new PropertyGroupDescription(nameof(AutostartItem.SourceDescription)));
     }
 
+    // --- СОРТИРОВКА ---
+
+    private void OnAutostartSortClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string prop) return;
+        if (_autoSortProp == prop)
+            _autoSortDir = _autoSortDir == ListSortDirection.Ascending
+                ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        else { _autoSortProp = prop; _autoSortDir = ListSortDirection.Ascending; }
+        ApplyAutostartSort();
+    }
+
+    private void OnProcessSortClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string prop) return;
+        if (_procSortProp == prop)
+            _procSortDir = _procSortDir == ListSortDirection.Ascending
+                ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        else { _procSortProp = prop; _procSortDir = ListSortDirection.Descending; }
+        ApplyProcessSort();
+    }
+
+    private void ApplyAutostartSort()
+    {
+        var av = (CollectionViewSource)FindResource("AutostartView");
+        if (av.View is null) return;
+        av.View.SortDescriptions.Clear();
+        if (_settings.GroupAutostart && _autoSortProp != nameof(AutostartItem.SourceDescription))
+            av.View.SortDescriptions.Add(new SortDescription(
+                nameof(AutostartItem.SourceDescription), ListSortDirection.Ascending));
+        if (!string.IsNullOrEmpty(_autoSortProp))
+            av.View.SortDescriptions.Add(new SortDescription(_autoSortProp!, _autoSortDir));
+        av.View.Refresh();
+        UpdateSortIndicators();
+    }
+
+    private void ApplyProcessSort()
+    {
+        var pv = (CollectionViewSource)FindResource("ProcessView");
+        if (pv.View is null) return;
+        pv.View.SortDescriptions.Clear();
+        if (!string.IsNullOrEmpty(_procSortProp))
+            pv.View.SortDescriptions.Add(new SortDescription(_procSortProp!, _procSortDir));
+        pv.View.Refresh();
+        UpdateSortIndicators();
+    }
+
+    private void UpdateSortIndicators()
+    {
+        if (AhName is null) return; // ранний вызов до InitializeComponent
+        void Mark(Button b, string text, string prop, string? active, ListSortDirection dir)
+        {
+            if (active == prop)
+                b.Content = text + (dir == ListSortDirection.Ascending ? "  ▲" : "  ▼");
+            else
+                b.Content = text;
+        }
+        Mark(AhName,    "Имя",              "Name",              _autoSortProp, _autoSortDir);
+        Mark(AhCmd,     "Команда / путь",   "Command",           _autoSortProp, _autoSortDir);
+        Mark(AhSrc,     "Источник",         "SourceDescription", _autoSortProp, _autoSortDir);
+        Mark(AhEnabled, "Включено",         "IsEnabled",         _autoSortProp, _autoSortDir);
+        Mark(PhName,    "Имя",              "Name",              _procSortProp, _procSortDir);
+        Mark(PhDesc,    "Описание / путь",  "Description",       _procSortProp, _procSortDir);
+        Mark(PhPid,     "PID",              "Pid",               _procSortProp, _procSortDir);
+        Mark(PhCpu,     "CPU",              "CpuPercent",        _procSortProp, _procSortDir);
+        Mark(PhMem,     "Память",           "MemoryBytes",       _procSortProp, _procSortDir);
+        Mark(PhState,   "Состояние",        "IsSuspended",       _procSortProp, _procSortDir);
+    }
+
+    // --- СТАТИСТИКА ФУТЕРА ---
+
+    private void UpdateStats()
+    {
+        if (StatMemory is null) return;
+        long memSum = 0;
+        double cpuSum = 0;
+        foreach (var p in Processes) { memSum += p.MemoryBytes; cpuSum += p.CpuPercent; }
+        double mb = memSum / 1024.0 / 1024.0;
+        StatMemory.Text = mb < 1024 ? $"{mb:0} МБ" : $"{mb / 1024.0:0.00} ГБ";
+        StatCpu.Text = cpuSum < 0.1 ? "0 %" : $"{Math.Min(100 * ProcessService.ProcessorCount, cpuSum):0.0} %";
+
+        int on = 0, off = 0;
+        foreach (var a in Autostart) { if (a.IsEnabled) on++; else off++; }
+        StatAutoOn.Text  = on.ToString();
+        StatAutoOff.Text = off.ToString();
+    }
+
     private bool IsAdmin
     {
         get
@@ -159,6 +250,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private bool _isReloading;
 
+    // Текущая сортировка каждой вкладки: property → направление
+    private string? _autoSortProp;
+    private ListSortDirection _autoSortDir = ListSortDirection.Ascending;
+    private string? _procSortProp = "MemoryBytes";
+    private ListSortDirection _procSortDir = ListSortDirection.Descending;
+
     private async System.Threading.Tasks.Task ReloadAllAsync()
     {
         if (_isReloading) return;
@@ -181,9 +278,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             foreach (var p in procs)
                 Processes.Add(p);
 
+            ReloadBlocked();
+
             ApplyFilters();
             UpdateCount();
-            StatusText.Text = $"найдено {autos.Count} пунктов автозагрузки, {procs.Count} процессов";
+            UpdateStats();
+            StatusText.Text = $"найдено {autos.Count} пунктов автозагрузки, {procs.Count} процессов, запретов: {Blocked.Count}";
         }
         catch (Exception ex)
         {
@@ -245,6 +345,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
             }
             UpdateCount();
+            UpdateStats();
         }
         catch { /* тихий авто-рефреш — молчим */ }
         finally { _isReloading = false; }
@@ -429,6 +530,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             AutostartService.SetEnabled(item, target);
             item.Status = target ? "включено" : "отключено";
             StatusText.Text = $"{item.Name} — {(target ? "включено" : "отключено")}";
+            UpdateStats();
         }
         catch (UnauthorizedAccessException)
         {
@@ -464,6 +566,131 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             StatusText.Text = $"процесс {p.Name} (PID {p.Pid}) возобновлён";
         }
         catch (Exception ex) { StatusText.Text = "не удалось возобновить: " + ex.Message; }
+    }
+
+    // --- ЗАПРЕТ ЗАПУСКА (IFEO) ---
+
+    private void ReloadBlocked()
+    {
+        try
+        {
+            Blocked.Clear();
+            foreach (var exe in ProcessBlockService.GetBlocked())
+            {
+                string? probePath = null;
+                try
+                {
+                    // пробуем найти путь через текущие процессы — для иконки
+                    foreach (var p in Processes)
+                        if (string.Equals(System.IO.Path.GetFileName(p.ExePath), exe, StringComparison.OrdinalIgnoreCase))
+                        { probePath = p.ExePath; break; }
+                }
+                catch { }
+                Blocked.Add(new BlockedItem
+                {
+                    ExeName = exe,
+                    KnownPath = probePath,
+                    Icon = IconCache.Get(probePath)
+                });
+            }
+        }
+        catch (Exception ex) { StatusText.Text = "запреты: " + ex.Message; }
+    }
+
+    private void OnBlockRefreshClick(object sender, RoutedEventArgs e) => ReloadBlocked();
+
+    private void OnBlockClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not ProcessItem p) return;
+        var exeName = System.IO.Path.GetFileName(p.ExePath);
+        if (string.IsNullOrWhiteSpace(exeName))
+        {
+            StatusText.Text = $"нет пути к exe для {p.Name} — не могу запретить";
+            return;
+        }
+        var r = MessageBox.Show(
+            $"Запретить запуск \"{exeName}\" навсегда?\n\n" +
+            "Любая попытка запустить этот exe (вручную, автозагрузкой, другим процессом) " +
+            "будет перехвачена Windows через IFEO и завершится ничем. " +
+            "Снять запрет можно на вкладке «Запрет запуска».\n\n" +
+            "Текущий работающий процесс не убивается — закрой его отдельно, если нужно.",
+            "ProcMEN — запрет запуска",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (r != MessageBoxResult.Yes) return;
+
+        try
+        {
+            ProcessBlockService.Block(exeName);
+            ReloadBlocked();
+            Tabs.SelectedIndex = 2;
+            StatusText.Text = $"запрет на запуск {exeName} установлен";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            StatusText.Text = "нет прав для IFEO (нужен HKLM). Нажми «Перезапустить от админа».";
+        }
+        catch (Exception ex) { StatusText.Text = "блокировка: " + ex.Message; }
+    }
+
+    private void OnUnblockClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not BlockedItem item) return;
+        try
+        {
+            ProcessBlockService.Unblock(item.ExeName);
+            Blocked.Remove(item);
+            StatusText.Text = $"{item.ExeName} снова разрешён";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            StatusText.Text = "нет прав для IFEO. Перезапусти от админа.";
+        }
+        catch (Exception ex) { StatusText.Text = "разблокировка: " + ex.Message; }
+    }
+
+    private void OnBlockAddClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Запретить запуск по имени exe",
+            Width = 420, Height = 180,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (System.Windows.Media.Brush)FindResource("BgBrush")
+        };
+        var tb = new TextBox { Margin = new Thickness(0, 0, 0, 12), Height = 36 };
+        var ok = new Button { Content = "Запретить", Style = (Style)FindResource("AccentButton"), MinWidth = 110 };
+        var cancel = new Button { Content = "Отмена", MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+        var hint = new TextBlock
+        {
+            Text = "Введи имя файла с расширением, например:  OneDrive.exe",
+            Foreground = (System.Windows.Media.Brush)FindResource("TextMutedBrush"),
+            Margin = new Thickness(0, 0, 0, 8), FontSize = 12
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok); buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(hint); panel.Children.Add(tb); panel.Children.Add(buttons);
+        dlg.Content = panel;
+        ok.Click += (_, _) => { dlg.DialogResult = true; dlg.Close(); };
+        cancel.Click += (_, _) => { dlg.DialogResult = false; dlg.Close(); };
+        tb.Focus();
+        if (dlg.ShowDialog() != true) return;
+
+        var name = tb.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try
+        {
+            ProcessBlockService.Block(name);
+            ReloadBlocked();
+            StatusText.Text = $"запрет на запуск {name} установлен";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            StatusText.Text = "нет прав для IFEO. Перезапусти от админа.";
+        }
+        catch (Exception ex) { StatusText.Text = "блокировка: " + ex.Message; }
     }
 
     private async void OnKillClick(object sender, RoutedEventArgs e)

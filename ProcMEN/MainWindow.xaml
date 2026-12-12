@@ -24,6 +24,7 @@
     <Window.Resources>
         <CollectionViewSource x:Key="AutostartView" Source="{Binding Autostart}"/>
         <CollectionViewSource x:Key="ProcessView"   Source="{Binding Processes}"/>
+        <CollectionViewSource x:Key="BlockedView"   Source="{Binding Blocked}"/>
     </Window.Resources>
 
     <Border Background="{StaticResource BgBrush}">
@@ -110,10 +111,10 @@
                                     <ColumnDefinition Width="200"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="1" Text="Имя" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="2" Text="Команда / путь" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="3" Text="Источник" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="4" Text="Включено" Style="{StaticResource Muted}" FontWeight="SemiBold" Margin="0,0,20,0"/>
+                                <Button Grid.Column="1" x:Name="AhName"   Style="{StaticResource SortHeader}" Click="OnAutostartSortClick" Tag="Name"              Content="Имя"/>
+                                <Button Grid.Column="2" x:Name="AhCmd"    Style="{StaticResource SortHeader}" Click="OnAutostartSortClick" Tag="Command"           Content="Команда / путь"/>
+                                <Button Grid.Column="3" x:Name="AhSrc"    Style="{StaticResource SortHeader}" Click="OnAutostartSortClick" Tag="SourceDescription" Content="Источник"/>
+                                <Button Grid.Column="4" x:Name="AhEnabled" Style="{StaticResource SortHeader}" Click="OnAutostartSortClick" Tag="IsEnabled"         Content="Включено" Margin="0,0,20,0"/>
                             </Grid>
 
                             <ListBox Grid.Row="1" x:Name="AutostartList"
@@ -210,12 +211,12 @@
                                     <ColumnDefinition Width="90"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="1" Text="Имя" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="2" Text="Описание / путь" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="3" Text="PID" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="4" Text="CPU" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="5" Text="Память" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="6" Text="Состояние" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
+                                <Button Grid.Column="1" x:Name="PhName" Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="Name"        Content="Имя"/>
+                                <Button Grid.Column="2" x:Name="PhDesc" Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="Description" Content="Описание / путь"/>
+                                <Button Grid.Column="3" x:Name="PhPid"  Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="Pid"         Content="PID"/>
+                                <Button Grid.Column="4" x:Name="PhCpu"  Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="CpuPercent"  Content="CPU"/>
+                                <Button Grid.Column="5" x:Name="PhMem"  Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="MemoryBytes" Content="Память"/>
+                                <Button Grid.Column="6" x:Name="PhState" Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="IsSuspended" Content="Состояние"/>
                                 <CheckBox Grid.Column="7" x:Name="OnlyBackgroundBox"
                                           Content="только фоновые"
                                           Foreground="{StaticResource TextMutedBrush}"
@@ -300,6 +301,11 @@
                                                         Tag="{Binding}"
                                                         Margin="0,0,6,0"
                                                         Visibility="{Binding IsSuspended, Converter={x:Static conv:BoolToVisibilityConverter.Instance}}"/>
+                                                <Button Content="⛔ Запретить"
+                                                        Click="OnBlockClick"
+                                                        Tag="{Binding}"
+                                                        Margin="0,0,6,0"
+                                                        ToolTip="Запретить запуск этого exe (IFEO). Нужны админ-права."/>
                                                 <Button Content="Убить"
                                                         Style="{StaticResource DangerButton}"
                                                         Click="OnKillClick"
@@ -312,21 +318,119 @@
                         </Grid>
                     </Border>
                 </TabItem>
+
+                <!-- ЗАПРЕТ ЗАПУСКА -->
+                <TabItem Header="Запрет запуска">
+                    <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Background="{StaticResource BgDeepBrush}"
+                                    CornerRadius="8" Margin="12,12,12,0" Padding="14,10">
+                                <TextBlock TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{StaticResource TextMutedBrush}">
+                                    <Run Text="Запрет запуска работает через механизм Windows IFEO: в реестре создаётся запись, которая при попытке запустить exe подменяет его на системную заглушку."/>
+                                    <LineBreak/>
+                                    <Run Text="Запись помечена маркером ProcMENBlocked — разблокировать здесь можно только то, что мы сами запретили. Нужны права администратора."/>
+                                </TextBlock>
+                            </Border>
+
+                            <Grid Grid.Row="1" Margin="20,12,20,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="40"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="Имя exe" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="＋ Добавить по имени..."
+                                            Click="OnBlockAddClick"
+                                            Margin="0,0,8,0"/>
+                                    <Button Content="⟳  Обновить"
+                                            Style="{StaticResource AccentButton}"
+                                            Click="OnBlockRefreshClick"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ListBox Grid.Row="2" x:Name="BlockedList"
+                                     ItemsSource="{Binding Source={StaticResource BlockedView}}"
+                                     Margin="8,0,8,8">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type models:BlockedItem}">
+                                        <Grid Height="{StaticResource RowHeight}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="40"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Image Width="22" Height="22" Source="{Binding Icon}" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ExeName}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}"
+                                                           Visibility="{Binding Status, Converter={x:Static conv:NonEmptyToVisibilityConverter.Instance}}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2"
+                                                    Content="✓ Разрешить снова"
+                                                    Style="{StaticResource AccentButton}"
+                                                    Click="OnUnblockClick"
+                                                    Tag="{Binding}"
+                                                    Margin="12,0,20,0"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+                </TabItem>
             </TabControl>
 
-            <!-- СТАТУС-БАР -->
+            <!-- ФУТЕР: СТАТИСТИКА + СТАТУС -->
             <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,10">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="StatusText" Text="готов"
-                               Foreground="{StaticResource TextMutedBrush}"/>
-                    <TextBlock Grid.Column="1" x:Name="VersionText"
-                               Text="ProcMEN 1.0 · WPF · .NET 8"
-                               Style="{StaticResource Muted}"/>
-                </Grid>
+                <StackPanel>
+                    <!-- СВОДКА -->
+                    <Grid x:Name="StatsRow" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Σ память: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatMemory" Text="—" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Σ CPU: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatCpu" Text="—" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="включено: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatAutoOn" Text="—" Foreground="{StaticResource SuccessBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="отключено: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatAutoOff" Text="—" Foreground="{StaticResource WarnBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" x:Name="VersionText"
+                                   Text="ProcMEN 1.0 · WPF · .NET 8"
+                                   Style="{StaticResource Muted}"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                    <!-- СТАТУС -->
+                    <TextBlock x:Name="StatusText" Text="готов" Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                </StackPanel>
             </Border>
         </Grid>
     </Border>

@@ -109,6 +109,23 @@ HKCU\...\Explorer\StartupApproved\StartupFolder
 - Фильтр «только фоновые» — процессы без `MainWindowHandle` (невидимое окно).
 - Kill — `Process.Kill()`.
 - Suspend/Resume — `NtSuspendProcess` / `NtResumeProcess` из `ntdll.dll` через P/Invoke.
+- CPU% — delta `TotalProcessorTime` между двумя снимками, делённая на `(dt × CoreCount) × 100`.
+
+### Запрет запуска (вкладка «Запрет запуска»)
+
+Стандартный Windows-механизм **Image File Execution Options** (IFEO):
+
+```
+HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exeName.exe>
+    Debugger          = C:\Windows\System32\systray.exe   ← заглушка
+    ProcMENBlocked    = 1  (DWORD)                        ← наш маркер
+```
+
+При любой попытке запустить `exeName.exe` Windows вместо него запускает `Debugger` — пустую системную заглушку `systray.exe` (не показывает окно, завершается сразу). Текущий уже работающий процесс не убивается, но стартовать он больше не может — ни вручную, ни из автозагрузки, ни из планировщика.
+
+**Маркер `ProcMENBlocked`** отличает НАШИ блокировки от админских настроек Microsoft (в IFEO бывают записи для отладки драйверов и системных процессов). Разблокировать мы можем только то, что помечено нами.
+
+Нужны **админ-права** (HKLM). Без них кнопки блокировки выдают подсказку «Нажми перезапустить от админа».
 
 ### Куда смотреть, если хочу поменять X
 
