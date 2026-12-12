@@ -1,0 +1,29 @@
+# Visual Studio / Rider / Build output
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.userprefs
+*.swp
+*.swo
+*.pdb
+
+# Published / packaged artifacts
+publish/
+*.zip
+*.msi
+*.nupkg
+
+# OS junk
+Thumbs.db
+desktop.ini
+ehthumbs.db
+.DS_Store
+
+# Local tooling
+.vscode/
+*.log
+TestResults/
+*.runsettings.local

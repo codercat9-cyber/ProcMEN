@@ -1,0 +1,127 @@
+# ProcMEN — менеджер автозагрузки и фоновых процессов
+
+Быстрый нативный менеджер для Windows: видишь всё, что стартует при входе и висит фоном, одним кликом отключаешь что не нужно. Красивый тёмный UI, без веб-движков, без питона.
+
+Всё работает так, что отключённый пункт автозагрузки можно вернуть обратно одним кликом — ничего не удаляется навсегда.
+
+---
+
+## Быстрый старт
+
+```powershell
+cd C:\Users\KOT\Desktop\ProcMEN
+dotnet build
+dotnet run --project ProcMEN
+```
+
+Релизная сборка (один .exe в `publish\`):
+
+```powershell
+dotnet publish ProcMEN\ProcMEN.csproj -c Release -o publish
+```
+
+На выходе: `publish\ProcMEN.exe` — одиночный исполняемый файл.
+
+---
+
+## Что внутри
+
+```
+ProcMEN\
+├── README.md          ← ты здесь — что это и как запустить
+├── AGENTS.md          ← правила для нейронки, стек, запреты
+├── HANDOFF.md         ← состояние на сейчас, незаконченное
+├── CHANGELOG.md       ← что сделано по дням
+├── ProcMEN.sln        ← solution для Visual Studio / Rider
+├── .gitignore
+└── ProcMEN\
+    ├── ProcMEN.csproj ← .NET 8 WPF + System.Drawing
+    ├── app.manifest   ← asInvoker, PerMonitorV2 DPI
+    ├── App.xaml[.cs]  ← точка входа, глобальный обработчик ошибок
+    ├── MainWindow.xaml[.cs] ← главное окно, две вкладки
+    ├── Styles\
+    │   └── Theme.xaml ← тёмная тема: цвета, стили кнопок/списков
+    ├── Models\
+    │   ├── AutostartItem.cs ← запись автозагрузки (имя, путь, источник, состояние)
+    │   └── ProcessItem.cs   ← процесс (PID, имя, память, иконка)
+    └── Services\
+        ├── AutostartService.cs ← чтение/запись Run, Startup, Task Scheduler
+        ├── ProcessService.cs   ← перечисление процессов, kill, suspend
+        └── IconCache.cs        ← вытаскивание иконок exe через Shell
+```
+
+---
+
+## Как это работает
+
+### Автозагрузка — что мы сканируем
+
+| Источник | Путь |
+|---|---|
+| Реестр (пользователь) | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Реестр (пользователь, RunOnce) | `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce` |
+| Реестр (система) | `HKLM\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Реестр (32-бит на 64-бит) | `HKLM\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run` |
+| Папка (пользователь) | `%AppData%\Microsoft\Windows\Start Menu\Programs\Startup` |
+| Папка (все) | `%ProgramData%\Microsoft\Windows\Start Menu\Programs\StartUp` |
+| Планировщик задач | задачи с триггером `LogonTrigger` или `BootTrigger` |
+
+### Включение / отключение — главный трюк
+
+Windows держит отдельный ключ, где отмечает, какие пункты автозагрузки сейчас разрешены:
+
+```
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+HKCU\...\Explorer\StartupApproved\StartupFolder
+```
+
+Значение — REG_BINARY из 12 байт. Первый байт решает всё:
+
+- `02` — пункт включён
+- `03` — пункт отключён
+
+Остальные 11 байт — таймстамп (FILETIME) + паддинг. Мы читаем первый байт и переключаем его. Запись в самом `Run` **не трогается** — если захочешь вернуть, всё остаётся на месте.
+
+Для задач планировщика — вызов `task.Enabled = false` через COM `Schedule.Service` (dynamic, никакого NuGet).
+
+### Процессы
+
+- `Process.GetProcesses()` — быстро, нативно.
+- Иконка — `System.Drawing.Icon.ExtractAssociatedIcon(exePath)` → `BitmapSource`, кэшируется в `IconCache` по пути exe.
+- Фильтр «только фоновые» — процессы без `MainWindowHandle` (невидимое окно).
+- Kill — `Process.Kill()`.
+- Suspend/Resume — `NtSuspendProcess` / `NtResumeProcess` из `ntdll.dll` через P/Invoke.
+
+### Куда смотреть, если хочу поменять X
+
+| Хочу... | Иди в |
+|---|---|
+| Добавить новый источник автозагрузки | `Services\AutostartService.cs` — метод `Scan` |
+| Сменить цвета/шрифты | `Styles\Theme.xaml` |
+| Поменять раскладку окна | `MainWindow.xaml` |
+| Добавить колонку в список | модель (`AutostartItem` или `ProcessItem`) + XAML вкладки |
+| Поменять как работает поиск | `MainWindow.xaml.cs` — методы фильтра `ICollectionView` |
+| Логика отключения | `AutostartService.SetEnabled` |
+
+---
+
+## Зависимости
+
+- **.NET SDK 8.0** (уже стоит: `8.0.318`). Проверка: `dotnet --list-sdks`.
+- **Windows 10 1809+** (манифест заявлен для Win10/11).
+- Никаких внешних NuGet-пакетов. Всё на стандартной библиотеке .NET + Win32 через COM и P/Invoke.
+
+---
+
+## Права доступа
+
+- Для чтения автозагрузки админ не нужен — `HKCU` читается всегда, `HKLM` доступен на чтение.
+- Для **записи** в `HKLM\...\Run` и `StartupApproved` нужен админ. Приложение при попытке ловит `UnauthorizedAccessException` и предлагает перезапуск от администратора (манифест стоит `asInvoker`, UAC не дёргается на каждом запуске).
+- Для kill/suspend системных процессов — тоже нужен админ.
+
+---
+
+## Что ещё планируется
+
+Смотри **HANDOFF.md** — там живой список открытых хвостов.
