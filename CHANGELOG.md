@@ -12,6 +12,28 @@
 
 ---
 
+## [2026-12-12] — Лицензия MIT и скрипт публикации на GitHub
+
+### Добавлено
+- **`LICENSE`** — MIT. Открытый код, совместим с любыми целями, кроме гарантий. Автору — строчка атрибуции и всё.
+- **`publish-to-github.ps1`** — PowerShell-скрипт автоматической публикации на GitHub через Personal Access Token. Автопроверки на каждом шаге:
+  - `git` в PATH, текущая папка — git-репо, есть коммиты.
+  - `api.github.com` отвечает.
+  - Токен валиден (`GET /user` → логин).
+  - Репо существует или создаётся (`POST /user/repos` или `/orgs/{org}/repos`).
+  - После push — сверка удалённого HEAD с локальным (`GET /repos/{o}/{r}/git/ref/heads/{br}`).
+  - Сверка числа коммитов (через `Link` заголовок API).
+  - Чистка токена из origin URL (остаётся чистый `https://github.com/...`).
+  - На ошибке — остановка с цветной причиной, origin всегда остаётся без токена даже если push упал.
+- **Ссылка на создание токена** прямо в `.SYNOPSIS` и в README: `github.com/settings/tokens/new?scopes=repo&description=ProcMEN%20publish` (scope `repo` предзаполнен).
+- **Секция «Публикация своей копии»** в README с таблицей параметров скрипта.
+- **Файл пересохранён с BOM UTF-8** — иначе PowerShell 5 на Windows читает его как ANSI и падает на кириллице.
+
+### Проверено
+- Парсер `[System.Management.Automation.Language.Parser]::ParseFile` → `PARSE OK`, 0 синтаксических ошибок.
+
+---
+
 ## [2026-12-12] — Экспорт CSV
 
 ### Добавлено
