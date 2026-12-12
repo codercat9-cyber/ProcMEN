@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -28,6 +29,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private readonly DispatcherTimer _searchDebounce;
     private readonly DispatcherTimer _processAutoRefresh;
+    private readonly Settings _settings;
 
     public ICommand RefreshCommand { get; }
     public ICommand FocusSearchCommand { get; }
@@ -40,6 +42,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         InitializeComponent();
 
+        _settings = SettingsService.Load();
+
         RefreshCommand        = new RelayCommand(async () => await ReloadAllAsync());
         FocusSearchCommand    = new RelayCommand(() => { SearchBox.Focus(); SearchBox.SelectAll(); });
         DeleteSelectedCommand = new RelayCommand(DeleteSelected);
@@ -49,6 +53,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         DataContext = this;
 
+        ApplySettings();
+
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _searchDebounce.Tick += (_, _) =>
         {
@@ -57,7 +63,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             UpdateCount();
         };
 
-        _processAutoRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _processAutoRefresh = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.ProcessRefreshSeconds, 1, 30))
+        };
         _processAutoRefresh.Tick += async (_, _) =>
         {
             if (Tabs.SelectedIndex == 1 && !_isReloading)
@@ -68,8 +77,61 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         VersionText.Text = $"ProcMEN {ver?.Major}.{ver?.Minor} · WPF · .NET 8  ·  F5 обновить · Ctrl+F поиск · Del убить/откл.";
 
         UpdateAdminBadge();
-        Loaded += async (_, _) => { await ReloadAllAsync(); _processAutoRefresh.Start(); };
-        Closing += (_, _) => { _processAutoRefresh.Stop(); _searchDebounce.Stop(); };
+        Loaded += async (_, _) =>
+        {
+            await ReloadAllAsync();
+            ApplyGrouping();
+            _processAutoRefresh.Start();
+        };
+        Closing += (_, _) =>
+        {
+            _processAutoRefresh.Stop();
+            _searchDebounce.Stop();
+            SaveSettings();
+        };
+    }
+
+    private void ApplySettings()
+    {
+        if (_settings.WindowWidth > 400) Width = _settings.WindowWidth;
+        if (_settings.WindowHeight > 300) Height = _settings.WindowHeight;
+        if (!double.IsNaN(_settings.WindowLeft) && !double.IsNaN(_settings.WindowTop))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = _settings.WindowLeft;
+            Top = _settings.WindowTop;
+        }
+        if (_settings.Maximized) WindowState = WindowState.Maximized;
+        _onlyBackground = _settings.OnlyBackground;
+        OnlyBackgroundBox.IsChecked = _onlyBackground;
+        Loaded += (_, _) => { Tabs.SelectedIndex = Math.Clamp(_settings.SelectedTab, 0, 1); };
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            _settings.Maximized = WindowState == WindowState.Maximized;
+            if (!_settings.Maximized)
+            {
+                _settings.WindowWidth = Width;
+                _settings.WindowHeight = Height;
+                _settings.WindowLeft = Left;
+                _settings.WindowTop = Top;
+            }
+            _settings.SelectedTab = Tabs.SelectedIndex;
+            _settings.OnlyBackground = _onlyBackground;
+            SettingsService.Save(_settings);
+        }
+        catch { }
+    }
+
+    private void ApplyGrouping()
+    {
+        var av = (CollectionViewSource)FindResource("AutostartView");
+        av.View.GroupDescriptions.Clear();
+        if (_settings.GroupAutostart)
+            av.View.GroupDescriptions.Add(new PropertyGroupDescription(nameof(AutostartItem.SourceDescription)));
     }
 
     private bool IsAdmin
@@ -140,21 +202,47 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _isReloading = true;
         try
         {
-            var procs = await ProcessService.ScanAsync(_onlyBackground);
-            // точечное обновление — не трогаем выделение
-            var byPid = procs.ToDictionary(p => p.Pid);
+            var samples = await ProcessService.SnapshotAsync(_onlyBackground);
+            var now = DateTime.UtcNow;
+            var byPid = new Dictionary<int, ProcessSample>(samples.Count);
+            foreach (var s in samples) byPid[s.Pid] = s;
+
             // убираем исчезнувшие
             for (int i = Processes.Count - 1; i >= 0; i--)
                 if (!byPid.ContainsKey(Processes[i].Pid))
                     Processes.RemoveAt(i);
-            // обновляем память у существующих, добавляем новые
-            var existing = Processes.ToDictionary(p => p.Pid);
-            foreach (var fresh in procs)
+
+            var existing = new Dictionary<int, ProcessItem>(Processes.Count);
+            foreach (var p in Processes) existing[p.Pid] = p;
+
+            foreach (var s in samples)
             {
-                if (existing.TryGetValue(fresh.Pid, out var cur))
-                    cur.MemoryBytes = fresh.MemoryBytes;
+                if (existing.TryGetValue(s.Pid, out var cur))
+                {
+                    cur.MemoryBytes = s.MemoryBytes;
+                    // CPU% = delta_cpu / (delta_time * cores) * 100
+                    var dt = (now - cur.PrevSampleTime).TotalMilliseconds;
+                    var dc = (s.CpuTime - cur.PrevCpuTime).TotalMilliseconds;
+                    if (dt > 0 && dc >= 0)
+                        cur.CpuPercent = Math.Min(100.0, dc / (dt * ProcessService.ProcessorCount) * 100.0);
+                    cur.PrevCpuTime = s.CpuTime;
+                    cur.PrevSampleTime = now;
+                }
                 else
-                    Processes.Add(fresh);
+                {
+                    Processes.Add(new ProcessItem
+                    {
+                        Pid = s.Pid,
+                        Name = s.Name,
+                        ExePath = s.ExePath,
+                        Description = s.Description,
+                        HasWindow = s.HasWindow,
+                        MemoryBytes = s.MemoryBytes,
+                        Icon = Services.IconCache.Get(s.ExePath),
+                        PrevCpuTime = s.CpuTime,
+                        PrevSampleTime = now
+                    });
+                }
             }
             UpdateCount();
         }
@@ -236,12 +324,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _ = ReloadProcessesAsync();
     }
 
-    private void OnTabChanged(object sender, SelectionChangedEventArgs e) => UpdateCount();
+    private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, Tabs)) return; // ранние события от вложенных контролов
+        UpdateCount();
+    }
 
     private void ApplyFilters()
     {
         var av = (CollectionViewSource)FindResource("AutostartView");
         var pv = (CollectionViewSource)FindResource("ProcessView");
+
+        if (av.View is null || pv.View is null) return;
 
         av.View.Filter = AutostartFilter;
         pv.View.Filter = ProcessFilter;
@@ -269,15 +363,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateCount()
     {
+        if (CountLabel is null) return;
         if (Tabs.SelectedIndex == 0)
         {
             var view = ((CollectionViewSource)FindResource("AutostartView")).View;
+            if (view is null) { CountLabel.Text = $"{Autostart.Count} записей автозагрузки"; return; }
             int shown = view.Cast<object>().Count();
             CountLabel.Text = $"{shown} / {Autostart.Count} записей автозагрузки";
         }
         else
         {
             var view = ((CollectionViewSource)FindResource("ProcessView")).View;
+            if (view is null) { CountLabel.Text = $"{Processes.Count} процессов"; return; }
             int shown = view.Cast<object>().Count();
             CountLabel.Text = $"{shown} / {Processes.Count} процессов";
         }

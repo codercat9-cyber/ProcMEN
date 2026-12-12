@@ -119,6 +119,30 @@
                             <ListBox Grid.Row="1" x:Name="AutostartList"
                                      ItemsSource="{Binding Source={StaticResource AutostartView}}"
                                      Margin="8,0,8,8">
+                                <ListBox.GroupStyle>
+                                    <GroupStyle>
+                                        <GroupStyle.HeaderTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource BgDeepBrush}"
+                                                        CornerRadius="6"
+                                                        Padding="14,6"
+                                                        Margin="4,8,4,4">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource AccentBrush}"/>
+                                                        <TextBlock Text="  ·  "
+                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                        <TextBlock Text="{Binding ItemCount}"
+                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                        <TextBlock Text=" запис."
+                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </GroupStyle.HeaderTemplate>
+                                    </GroupStyle>
+                                </ListBox.GroupStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="{x:Type models:AutostartItem}">
                                         <Grid Height="{StaticResource RowHeight}">
@@ -180,6 +204,7 @@
                                     <ColumnDefinition Width="40"/>
                                     <ColumnDefinition Width="2*"/>
                                     <ColumnDefinition Width="3*"/>
+                                    <ColumnDefinition Width="70"/>
                                     <ColumnDefinition Width="80"/>
                                     <ColumnDefinition Width="100"/>
                                     <ColumnDefinition Width="90"/>
@@ -188,9 +213,10 @@
                                 <TextBlock Grid.Column="1" Text="Имя" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
                                 <TextBlock Grid.Column="2" Text="Описание / путь" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
                                 <TextBlock Grid.Column="3" Text="PID" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="4" Text="Память" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="5" Text="Состояние" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
-                                <CheckBox Grid.Column="6" x:Name="OnlyBackgroundBox"
+                                <TextBlock Grid.Column="4" Text="CPU" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
+                                <TextBlock Grid.Column="5" Text="Память" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
+                                <TextBlock Grid.Column="6" Text="Состояние" Style="{StaticResource Muted}" FontWeight="SemiBold"/>
+                                <CheckBox Grid.Column="7" x:Name="OnlyBackgroundBox"
                                           Content="только фоновые"
                                           Foreground="{StaticResource TextMutedBrush}"
                                           Margin="12,0,20,0"
@@ -215,6 +241,7 @@
                                                 <ColumnDefinition Width="40"/>
                                                 <ColumnDefinition Width="2*"/>
                                                 <ColumnDefinition Width="3*"/>
+                                                <ColumnDefinition Width="70"/>
                                                 <ColumnDefinition Width="80"/>
                                                 <ColumnDefinition Width="100"/>
                                                 <ColumnDefinition Width="90"/>
@@ -233,9 +260,23 @@
                                             <TextBlock Grid.Column="3" Text="{Binding Pid}"
                                                        Foreground="{StaticResource TextMutedBrush}"/>
 
-                                            <TextBlock Grid.Column="4" Text="{Binding MemoryText}"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding CpuText}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CpuPercent, Converter={x:Static conv:HighCpuConverter.Instance}}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource WarnBrush}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
 
-                                            <TextBlock Grid.Column="5" Text="{Binding StateText}">
+                                            <TextBlock Grid.Column="5" Text="{Binding MemoryText}"/>
+
+                                            <TextBlock Grid.Column="6" Text="{Binding StateText}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                                         <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
@@ -248,7 +289,7 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
 
-                                            <StackPanel Grid.Column="6" Orientation="Horizontal" Margin="12,0,20,0">
+                                            <StackPanel Grid.Column="7" Orientation="Horizontal" Margin="12,0,20,0">
                                                 <Button Content="Пауза"
                                                         Click="OnSuspendClick"
                                                         Tag="{Binding}"

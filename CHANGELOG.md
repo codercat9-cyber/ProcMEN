@@ -5,10 +5,28 @@
 ## [Unreleased]
 
 ### В планах
-- Settings.json в `%LocalAppData%\ProcMEN\`.
-- Группировка автозагрузки по источнику.
-- CPU% в колонке процессов.
+- Сортировка процессов по клику на заголовок колонки.
+- Экспорт автозагрузки в CSV.
+- Футер со статистикой (сумма памяти, суммарный CPU%).
 - `.ico` файл приложения для панели задач.
+
+---
+
+## [2026-12-12] — Настройки, CPU% и группировка
+
+### Добавлено
+- **SettingsService** (`Services/SettingsService.cs`) — хранение в `%LocalAppData%\ProcMEN\settings.json` через `System.Text.Json`. Поля: размер и позиция окна, флаг Maximized, выбранная вкладка, «только фоновые», `GroupAutostart`, `ProcessRefreshSeconds`.
+- **Восстановление окна** при старте — размер, позиция, maximized-состояние, выбранная вкладка, флаг фильтра. Сохранение в `Closing`.
+- **CPU%** в колонке процессов — delta `TotalProcessorTime` между двумя снимками / (dt · CoreCount) · 100. Новая колонка в UI с подсветкой `≥ 10 %` акцентным цветом (`WarnBrush`). Новый `ProcessSample` record и метод `SnapshotAsync` в `ProcessService` отделяют снятие данных от конструирования `ProcessItem`.
+- **Группировка автозагрузки** по источнику через `PropertyGroupDescription("SourceDescription")` + `GroupStyle.HeaderTemplate` — крупный акцентный заголовок с количеством записей.
+- **Конвертер** `HighCpuConverter` в `Converters.cs` — `CpuPercent >= 10 ? true : false` для DataTrigger.
+
+### Исправлено
+- **`ArgumentNullException` на старте**: `TabControl.OnSelectionChanged` выстреливает во время `InitializeComponent`, когда `CollectionViewSource.View` ещё null. Добавлены null-guard'ы в `UpdateCount`/`ApplyFilters` и проверка `e.OriginalSource == Tabs` в `OnTabChanged`.
+
+### Проверено
+- `dotnet build` — 0 ошибок, 0 предупреждений.
+- Smoke-run 7 сек (PID 18172, 187 МБ) — без падений, корректно убился.
 
 ---
 

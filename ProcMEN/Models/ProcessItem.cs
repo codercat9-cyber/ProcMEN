@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media.Imaging;
@@ -12,6 +13,10 @@ public sealed class ProcessItem : INotifyPropertyChanged
     public string? Description { get; init; }
     public bool HasWindow { get; init; }
     public BitmapSource? Icon { get; set; }
+
+    // Для вычисления CPU%: предыдущая метка TotalProcessorTime и момент снятия.
+    public TimeSpan PrevCpuTime { get; set; }
+    public DateTime PrevSampleTime { get; set; }
 
     private long _memoryBytes;
     public long MemoryBytes
@@ -34,6 +39,21 @@ public sealed class ProcessItem : INotifyPropertyChanged
             return mb < 1024 ? $"{mb:0.0} МБ" : $"{mb / 1024.0:0.00} ГБ";
         }
     }
+
+    private double _cpuPercent;
+    public double CpuPercent
+    {
+        get => _cpuPercent;
+        set
+        {
+            if (Math.Abs(_cpuPercent - value) < 0.01) return;
+            _cpuPercent = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CpuText));
+        }
+    }
+
+    public string CpuText => _cpuPercent < 0.1 ? "—" : $"{_cpuPercent:0.0} %";
 
     private bool _isSuspended;
     public bool IsSuspended
