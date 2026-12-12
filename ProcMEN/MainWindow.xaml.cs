@@ -485,6 +485,66 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e) => await ReloadAllAsync();
 
+    private void OnExportCsvClick(object sender, RoutedEventArgs e)
+    {
+        var tab = Tabs.SelectedIndex;
+        string defaultName = tab switch
+        {
+            0 => "procmen-autostart.csv",
+            1 => "procmen-processes.csv",
+            2 => "procmen-blocked.csv",
+            _ => "procmen.csv"
+        };
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = defaultName,
+            Filter = "CSV для Excel (*.csv)|*.csv|Все файлы|*.*",
+            DefaultExt = ".csv",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+            OverwritePrompt = true,
+            AddExtension = true
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            int count;
+            switch (tab)
+            {
+                case 0:
+                {
+                    var view = ((CollectionViewSource)FindResource("AutostartView")).View;
+                    var list = new List<AutostartItem>();
+                    foreach (var o in view) if (o is AutostartItem a) list.Add(a);
+                    CsvExportService.ExportAutostart(dlg.FileName, list);
+                    count = list.Count;
+                    break;
+                }
+                case 1:
+                {
+                    var view = ((CollectionViewSource)FindResource("ProcessView")).View;
+                    var list = new List<ProcessItem>();
+                    foreach (var o in view) if (o is ProcessItem p) list.Add(p);
+                    CsvExportService.ExportProcesses(dlg.FileName, list);
+                    count = list.Count;
+                    break;
+                }
+                case 2:
+                default:
+                {
+                    var view = ((CollectionViewSource)FindResource("BlockedView")).View;
+                    var list = new List<BlockedItem>();
+                    foreach (var o in view) if (o is BlockedItem b) list.Add(b);
+                    CsvExportService.ExportBlocked(dlg.FileName, list);
+                    count = list.Count;
+                    break;
+                }
+            }
+            StatusText.Text = $"экспортировано {count} строк → {dlg.FileName}";
+        }
+        catch (Exception ex) { StatusText.Text = "экспорт: " + ex.Message; }
+    }
+
     private async System.Threading.Tasks.Task ReloadProcessesAsync()
     {
         StatusText.Text = "обновляю процессы...";

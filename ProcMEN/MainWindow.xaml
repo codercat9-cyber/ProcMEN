@@ -67,6 +67,11 @@
                             Content="Перезапустить от админа"
                             Click="OnElevateClick"
                             Margin="0,0,8,0"/>
+                    <Button x:Name="ExportButton"
+                            Content="⤓  Экспорт CSV"
+                            Click="OnExportCsvClick"
+                            Margin="0,0,8,0"
+                            ToolTip="Сохранить видимые строки активной вкладки в CSV для Excel"/>
                     <Button x:Name="RefreshButton"
                             Content="⟳  Обновить"
                             Style="{StaticResource AccentButton}"
