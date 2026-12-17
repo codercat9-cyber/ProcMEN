@@ -128,22 +128,34 @@ try {
     Write-Warn2 "не найден — создам"
 }
 
+$description = 'ProcMEN — менеджер автозагрузки и фоновых процессов Windows (WPF .NET 8)'
+$jsonType = 'application/json; charset=utf-8'
+# Исправляем только старую испорченную строку ProcMEN. Своё описание форка сохраняем.
+if ($exists -and $exists.full_name -eq 'codercat9-cyber/ProcMEN' -and
+    $exists.description -match '^ProcMEN [-—?] \?+ \?+ \? \?+ \?+ Windows \(WPF \.NET 8\)$') {
+    $repair = @{ description = $description } | ConvertTo-Json
+    $updated = Invoke-RestMethod -Method PATCH -Uri $repoUrl -Headers $headers -TimeoutSec 20 -ContentType $jsonType -Body ([Text.Encoding]::UTF8.GetBytes($repair))
+    if ($updated.description -cne $description) { Write-Fail 'GitHub вернул другое описание' }
+    Write-Ok 'Кириллица в описании восстановлена'
+}
+
 # 8. Создать если нет
 if (-not $exists) {
     Write-Step "Создаю репозиторий $Owner/$Repo ..."
     $body = @{
         name        = $Repo
-        description = 'ProcMEN — менеджер автозагрузки и фоновых процессов Windows (WPF .NET 8)'
+        description = $description
         private     = [bool]$Private
         has_issues  = $true
         has_wiki    = $false
         auto_init   = $false
     } | ConvertTo-Json
-    $create = if ($Owner -eq $me.login) {
-        Invoke-RestMethod -Method POST -Uri 'https://api.github.com/user/repos' -Headers $headers -Body $body -ContentType 'application/json' -TimeoutSec 20
+    $createUrl = if ($Owner -eq $me.login) {
+        'https://api.github.com/user/repos'
     } else {
-        Invoke-RestMethod -Method POST -Uri "https://api.github.com/orgs/$Owner/repos" -Headers $headers -Body $body -ContentType 'application/json' -TimeoutSec 20
+        "https://api.github.com/orgs/$Owner/repos"
     }
+    $create = Invoke-RestMethod -Method POST -Uri $createUrl -Headers $headers -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType $jsonType -TimeoutSec 20
     Write-Ok "создан: $($create.html_url)"
 }
 

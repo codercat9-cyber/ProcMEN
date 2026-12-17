@@ -222,7 +222,7 @@ if (-not $release) {
     } | ConvertTo-Json -Depth 5
     try {
         $release = Invoke-RestMethod -Method POST -Uri "$repoUrl/releases" -Headers $apiHeaders `
-            -Body $createBody -ContentType 'application/json' -TimeoutSec 30
+            -Body ([Text.Encoding]::UTF8.GetBytes($createBody)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 30
     } catch {
         Write-Fail "создание релиза упало: $($_.Exception.Message)"
     }
@@ -237,7 +237,7 @@ if (-not $release) {
     } | ConvertTo-Json -Depth 5
     try {
         $release = Invoke-RestMethod -Method PATCH -Uri $release.url -Headers $apiHeaders `
-            -Body $patchBody -ContentType 'application/json' -TimeoutSec 30
+            -Body ([Text.Encoding]::UTF8.GetBytes($patchBody)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 30
     } catch { Write-Warn2 "не смог обновить метаданные: $($_.Exception.Message)" }
 }
 
