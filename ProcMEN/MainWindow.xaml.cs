@@ -31,6 +31,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly DispatcherTimer _searchDebounce;
     private readonly DispatcherTimer _processAutoRefresh;
     private readonly Settings _settings;
+    private readonly ResourceDictionary _light = new() { Source = new Uri("/ProcMEN;component/Styles/Light.xaml", UriKind.Relative) };
 
     public ICommand RefreshCommand { get; }
     public ICommand FocusSearchCommand { get; }
@@ -75,7 +76,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
 
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionText.Text = $"ProcMEN {ver?.Major}.{ver?.Minor} · WPF · .NET 8  ·  F5 обновить · Ctrl+F поиск · Del убить/откл.";
+        VersionText.Text = $"ProcMEN {ver?.Major}.{ver?.Minor} · F5 обновить · Ctrl+F поиск";
 
         UpdateAdminBadge();
         Loaded += async (_, _) =>
@@ -108,7 +109,25 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_settings.Maximized) WindowState = WindowState.Maximized;
         _onlyBackground = _settings.OnlyBackground;
         OnlyBackgroundBox.IsChecked = _onlyBackground;
-        Loaded += (_, _) => { Tabs.SelectedIndex = Math.Clamp(_settings.SelectedTab, 0, 1); };
+        LightThemeBox.IsChecked = _settings.LightTheme;
+        ApplyTheme();
+        _autoSortProp = _settings.StartupSort is "Name" or "SourceDescription" or "Command" or "IsEnabled"
+            ? _settings.StartupSort : "Name";
+        _procSortProp = _settings.ProcessSort is "Pid" or "CpuPercent" or "Name" or "Description" or "MemoryBytes" or "IsSuspended"
+            ? _settings.ProcessSort : "MemoryBytes";
+        _autoSortDir = _settings.StartupDescending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        _procSortDir = _settings.ProcessDescending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        Loaded += (_, _) => { Tabs.SelectedIndex = Math.Clamp(_settings.SelectedTab, 0, Tabs.Items.Count - 1); };
+    }
+
+    private void OnThemeClick(object sender, RoutedEventArgs e) => ApplyTheme();
+
+    private void ApplyTheme()
+    {
+        var dictionaries = Application.Current.Resources.MergedDictionaries;
+        _settings.LightTheme = LightThemeBox.IsChecked == true;
+        if (!_settings.LightTheme) dictionaries.Remove(_light);
+        else if (!dictionaries.Contains(_light)) dictionaries.Add(_light);
     }
 
     private void SaveSettings()
@@ -125,6 +144,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
             _settings.SelectedTab = Tabs.SelectedIndex;
             _settings.OnlyBackground = _onlyBackground;
+            _settings.StartupSort = _autoSortProp;
+            _settings.StartupDescending = _autoSortDir == ListSortDirection.Descending;
+            _settings.ProcessSort = _procSortProp;
+            _settings.ProcessDescending = _procSortDir == ListSortDirection.Descending;
             SettingsService.Save(_settings);
         }
         catch { }
@@ -214,13 +237,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (StatMemory is null) return;
         long memSum = 0;
         double cpuSum = 0;
-        foreach (var p in Processes) { memSum += p.MemoryBytes; cpuSum += p.CpuPercent; }
+        foreach (var p in ProcessList.Items.OfType<ProcessItem>()) { memSum += p.MemoryBytes; cpuSum += p.CpuPercent; }
         double mb = memSum / 1024.0 / 1024.0;
         StatMemory.Text = mb < 1024 ? $"{mb:0} МБ" : $"{mb / 1024.0:0.00} ГБ";
-        StatCpu.Text = cpuSum < 0.1 ? "0 %" : $"{Math.Min(100 * ProcessService.ProcessorCount, cpuSum):0.0} %";
+        StatCpu.Text = cpuSum < 0.1 ? "0 %" : $"{Math.Min(100, cpuSum):0.0} %";
 
         int on = 0, off = 0;
-        foreach (var a in Autostart) { if (a.IsEnabled) on++; else off++; }
+        foreach (var a in AutostartList.Items.OfType<AutostartItem>()) { if (a.IsEnabled) on++; else off++; }
         StatAutoOn.Text  = on.ToString();
         StatAutoOff.Text = off.ToString();
     }
@@ -243,7 +266,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (IsAdmin)
         {
             AdminBadge.Text = "режим администратора";
-            AdminBadge.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            AdminBadge.SetResourceReference(TextBlock.ForegroundProperty, "SuccessBrush");
             ElevateButton.Visibility = Visibility.Collapsed;
         }
     }
@@ -283,7 +306,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             ApplyFilters();
             UpdateCount();
-            UpdateStats();
             StatusText.Text = $"найдено {autos.Count} пунктов автозагрузки, {procs.Count} процессов, запретов: {Blocked.Count}";
         }
         catch (Exception ex)
@@ -346,8 +368,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     });
                 }
             }
+            if (_procSortProp is "MemoryBytes" or "CpuPercent")
+                ((CollectionViewSource)FindResource("ProcessView")).View.Refresh();
             UpdateCount();
-            UpdateStats();
         }
         catch (Exception ex) { Logger.Warn("ReloadProcessesQuietAsync: " + ex.Message); }
         finally { _isReloading = false; }
@@ -437,19 +460,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var av = (CollectionViewSource)FindResource("AutostartView");
         var pv = (CollectionViewSource)FindResource("ProcessView");
 
-        if (av.View is null || pv.View is null) return;
+        var bv = (CollectionViewSource)FindResource("BlockedView");
+        if (av.View is null || pv.View is null || bv.View is null) return;
 
         av.View.Filter = AutostartFilter;
         pv.View.Filter = ProcessFilter;
-        av.View.Refresh();
-        pv.View.Refresh();
+        bv.View.Filter = o => _filter.Length == 0 || (o is BlockedItem b && (Contains(b.ExeName) || Contains(b.KnownPath)));
     }
 
     private bool AutostartFilter(object o)
     {
         if (_filter.Length == 0) return true;
         if (o is not AutostartItem a) return false;
-        return Contains(a.Name) || Contains(a.Command) || Contains(a.SourceDescription);
+        return Contains(a.Name) || Contains(a.Command) || Contains(a.SourceDescription) || Contains(a.ExePath);
     }
 
     private bool ProcessFilter(object o)
@@ -465,7 +488,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateCount()
     {
-        if (CountLabel is null) return;
+        if (CountLabel is null || !IsLoaded) return;
+        UpdateStats();
+        if (Tabs.SelectedIndex == 2)
+        {
+            var blocked = ((CollectionViewSource)FindResource("BlockedView")).View;
+            CountLabel.Text = $"{blocked?.Cast<object>().Count() ?? 0} / {Blocked.Count} запретов";
+            return;
+        }
         if (Tabs.SelectedIndex == 0)
         {
             var view = ((CollectionViewSource)FindResource("AutostartView")).View;
@@ -488,7 +518,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
-        Logger.Info($"экспорт CSV с вкладки {Tabs.SelectedIndex}");
+        _searchDebounce.Stop();
+        ApplyFilters();
+        UpdateCount();
+        Logger.Info($"экспорт с вкладки {Tabs.SelectedIndex}");
         var tab = Tabs.SelectedIndex;
         string defaultName = tab switch
         {
@@ -499,14 +532,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            FileName = defaultName,
-            Filter = "CSV для Excel (*.csv)|*.csv|Все файлы|*.*",
-            DefaultExt = ".csv",
+            FileName = Path.GetFileNameWithoutExtension(defaultName),
+            Filter = "CSV для Excel (*.csv)|*.csv" + (tab == 0 ? "|JSON (*.json)|*.json" : ""),
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
             OverwritePrompt = true,
             AddExtension = true
         };
         if (dlg.ShowDialog(this) != true) return;
+        var extension = dlg.FilterIndex == 2 ? ".json" : ".csv";
+        if (!Path.GetExtension(dlg.FileName).Equals(extension, StringComparison.OrdinalIgnoreCase))
+        {
+            StatusText.Text = $"Для выбранного формата укажи расширение {extension}";
+            return;
+        }
 
         try
         {
@@ -518,7 +556,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     var view = ((CollectionViewSource)FindResource("AutostartView")).View;
                     var list = new List<AutostartItem>();
                     foreach (var o in view) if (o is AutostartItem a) list.Add(a);
-                    CsvExportService.ExportAutostart(dlg.FileName, list);
+                    if (Path.GetExtension(dlg.FileName).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                        CsvExportService.ExportAutostartJson(dlg.FileName, list);
+                    else CsvExportService.ExportAutostart(dlg.FileName, list);
                     count = list.Count;
                     break;
                 }
@@ -547,7 +587,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            Logger.Error("экспорт CSV упал", ex);
+            Logger.Error("экспорт упал", ex);
             StatusText.Text = "экспорт: " + ex.Message;
         }
     }
@@ -659,7 +699,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _changingStartup = false;
             AutostartList.IsEnabled = true;
         }
-        if (service) await ReloadAllAsync();
+        if (service)
+        {
+            await ReloadAllAsync();
+            var fresh = Autostart.FirstOrDefault(a => a.Source == item.Source && a.LocationKey == item.LocationKey);
+            if (fresh is not null && !ReferenceEquals(fresh, item))
+            {
+                AutostartList.SelectedItem = fresh;
+                AutostartList.ScrollIntoView(fresh);
+            }
+            else message += " · Не удалось обновить список, нажми F5";
+        }
         else
         {
             ((CollectionViewSource)FindResource("AutostartView")).View.Refresh();
@@ -719,7 +769,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         catch (Exception ex) { Logger.Error("ReloadBlocked упал", ex); StatusText.Text = "запреты: " + ex.Message; }
     }
 
-    private void OnBlockRefreshClick(object sender, RoutedEventArgs e) => ReloadBlocked();
+    private void OnBlockRefreshClick(object sender, RoutedEventArgs e)
+    {
+        ReloadBlocked();
+        UpdateCount();
+    }
 
     private void OnBlockClick(object sender, RoutedEventArgs e)
     {
@@ -766,6 +820,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             ProcessBlockService.Unblock(item.ExeName);
             Blocked.Remove(item);
+            UpdateCount();
             StatusText.Text = $"{item.ExeName} снова разрешён";
         }
         catch (UnauthorizedAccessException)
@@ -816,6 +871,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             ProcessBlockService.Block(name);
             ReloadBlocked();
+            UpdateCount();
             StatusText.Text = $"запрет на запуск {name} установлен";
         }
         catch (UnauthorizedAccessException)

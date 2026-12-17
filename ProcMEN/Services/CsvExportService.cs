@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Text;
 using ProcMEN.Models;
 
@@ -21,6 +23,15 @@ namespace ProcMEN.Services;
 /// </summary>
 public static class CsvExportService
 {
+    public static void ExportAutostartJson(string path, IEnumerable<AutostartItem> items)
+    {
+        var rows = items.Select(a => new
+        {
+            a.Name, a.SourceDescription, a.Command, a.ExePath, a.IsEnabled, a.LocationKey, a.TaskPath, a.Status
+        });
+        File.WriteAllText(path, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
     public static void ExportAutostart(string path, IEnumerable<AutostartItem> items)
     {
         var sb = new StringBuilder();

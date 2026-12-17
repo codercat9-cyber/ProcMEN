@@ -10,7 +10,7 @@
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
-        Icon="/app.ico">
+        Icon="/ProcMEN;component/app.ico">
 
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding RefreshCommand}"/>
@@ -27,7 +27,7 @@
         <CollectionViewSource x:Key="BlockedView"   Source="{Binding Blocked}"/>
     </Window.Resources>
 
-    <Border Background="{StaticResource BgBrush}">
+    <Border Background="{DynamicResource BgBrush}">
         <Grid Margin="16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -46,10 +46,10 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="36" Height="36" CornerRadius="10"
-                            Background="{StaticResource AccentBrush}">
+                            Background="{DynamicResource AccentBrush}">
                         <TextBlock Text="▶" FontSize="18" FontWeight="Bold"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="#FF101216"/>
+                                   Foreground="{DynamicResource OnAccentBrush}"/>
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="ProcMEN" Style="{StaticResource H1}"/>
@@ -61,17 +61,17 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="AdminBadge"
                                Text="без прав администратора"
-                               Foreground="{StaticResource WarnBrush}"
+                               Foreground="{DynamicResource WarnBrush}"
                                Margin="0,0,12,0" VerticalAlignment="Center" FontSize="12"/>
                     <Button x:Name="ElevateButton"
                             Content="Перезапустить от админа"
                             Click="OnElevateClick"
                             Margin="0,0,8,0"/>
                     <Button x:Name="ExportButton"
-                            Content="⤓  Экспорт CSV"
+                            Content="⤓  Экспорт"
                             Click="OnExportCsvClick"
                             Margin="0,0,8,0"
-                            ToolTip="Сохранить видимые строки активной вкладки в CSV для Excel"/>
+                            ToolTip="CSV для всех вкладок, JSON для автозагрузки"/>
                     <Button x:Name="RefreshButton"
                             Content="⟳  Обновить"
                             Style="{StaticResource AccentButton}"
@@ -91,9 +91,13 @@
                          Height="40"
                          VerticalContentAlignment="Center"/>
 
-                <TextBlock Grid.Column="1" x:Name="CountLabel"
-                           Style="{StaticResource Muted}"
-                           Margin="12,0,0,0" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <TextBlock x:Name="CountLabel"
+                               Style="{StaticResource Muted}"
+                               Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <CheckBox x:Name="LightThemeBox" Content="Светлая тема" Click="OnThemeClick"
+                              Margin="16,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
             </Grid>
 
             <!-- ВКЛАДКИ -->
@@ -129,20 +133,20 @@
                                     <GroupStyle>
                                         <GroupStyle.HeaderTemplate>
                                             <DataTemplate>
-                                                <Border Background="{StaticResource BgDeepBrush}"
+                                                <Border Background="{DynamicResource BgDeepBrush}"
                                                         CornerRadius="6"
                                                         Padding="14,6"
                                                         Margin="4,8,4,4">
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock Text="{Binding Name}"
                                                                    FontWeight="SemiBold"
-                                                                   Foreground="{StaticResource AccentBrush}"/>
+                                                                   Foreground="{DynamicResource AccentBrush}"/>
                                                         <TextBlock Text="  ·  "
-                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                                   Foreground="{DynamicResource TextMutedBrush}"/>
                                                         <TextBlock Text="{Binding ItemCount}"
-                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                                   Foreground="{DynamicResource TextMutedBrush}"/>
                                                         <TextBlock Text=" запис."
-                                                                   Foreground="{StaticResource TextMutedBrush}"/>
+                                                                   Foreground="{DynamicResource TextMutedBrush}"/>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -177,10 +181,10 @@
 
                                             <TextBlock Grid.Column="2" Text="{Binding Command}"
                                                        ToolTip="{Binding Command}"
-                                                       Foreground="{StaticResource TextMutedBrush}"/>
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
 
                                             <TextBlock Grid.Column="3" Text="{Binding SourceDescription}"
-                                                       Foreground="{StaticResource TextMutedBrush}"/>
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
 
                                             <CheckBox Grid.Column="4"
                                                       Style="{StaticResource Toggle}"
@@ -226,7 +230,7 @@
                                 <Button Grid.Column="6" x:Name="PhState" Style="{StaticResource SortHeader}" Click="OnProcessSortClick" Tag="IsSuspended" Content="Состояние"/>
                                 <CheckBox Grid.Column="7" x:Name="OnlyBackgroundBox"
                                           Content="только фоновые"
-                                          Foreground="{StaticResource TextMutedBrush}"
+                                          Foreground="{DynamicResource TextMutedBrush}"
                                           Margin="12,0,20,0"
                                           VerticalAlignment="Center"
                                           Click="OnOnlyBackgroundClick"/>
@@ -259,22 +263,22 @@
                                             <Image Width="22" Height="22" Source="{Binding Icon}"
                                                    VerticalAlignment="Center"/>
 
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" ToolTip="{Binding ServiceName}"/>
 
                                             <TextBlock Grid.Column="2" Text="{Binding Description}"
                                                        ToolTip="{Binding ExePath}"
-                                                       Foreground="{StaticResource TextMutedBrush}"/>
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
 
                                             <TextBlock Grid.Column="3" Text="{Binding Pid}"
-                                                       Foreground="{StaticResource TextMutedBrush}"/>
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
 
                                             <TextBlock Grid.Column="4" Text="{Binding CpuText}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding CpuPercent, Converter={x:Static conv:HighCpuConverter.Instance}}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource WarnBrush}"/>
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
                                                                 <Setter Property="FontWeight" Value="SemiBold"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
@@ -287,10 +291,10 @@
                                             <TextBlock Grid.Column="6" Text="{Binding StateText}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsSuspended}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource WarnBrush}"/>
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -339,10 +343,10 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <Border Grid.Row="0" Background="{StaticResource BgDeepBrush}"
+                            <Border Grid.Row="0" Background="{DynamicResource BgDeepBrush}"
                                     CornerRadius="8" Margin="12,12,12,0" Padding="14,10">
                                 <TextBlock TextWrapping="Wrap" FontSize="12"
-                                           Foreground="{StaticResource TextMutedBrush}">
+                                           Foreground="{DynamicResource TextMutedBrush}">
                                     <Run Text="Запрет запуска работает через механизм Windows IFEO: в реестре создаётся запись, которая при попытке запустить exe подменяет его на системную заглушку."/>
                                     <LineBreak/>
                                     <Run Text="Запись помечена маркером ProcMENBlocked — разблокировать здесь можно только то, что мы сами запретили. Нужны права администратора."/>
@@ -408,28 +412,28 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal">
-                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                            <Border Background="{DynamicResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Σ память: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="StatMemory" Text="—" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Σ память: " Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatMemory" Text="—" Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </Border>
-                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                            <Border Background="{DynamicResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Σ CPU: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="StatCpu" Text="—" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Σ CPU: " Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatCpu" Text="—" Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </Border>
-                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                            <Border Background="{DynamicResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="включено: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="StatAutoOn" Text="—" Foreground="{StaticResource SuccessBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="включено: " Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatAutoOn" Text="—" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </Border>
-                            <Border Background="{StaticResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                            <Border Background="{DynamicResource BgDeepBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="отключено: " Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="StatAutoOff" Text="—" Foreground="{StaticResource WarnBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="отключено: " Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="StatAutoOff" Text="—" Foreground="{DynamicResource WarnBrush}" FontSize="12" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -439,7 +443,8 @@
                                    VerticalAlignment="Center"/>
                     </Grid>
                     <!-- СТАТУС -->
-                    <TextBlock x:Name="StatusText" Text="готов" Foreground="{StaticResource TextMutedBrush}" FontSize="12"/>
+                    <TextBlock x:Name="StatusText" Text="готов" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </Border>
         </Grid>

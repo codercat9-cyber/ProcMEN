@@ -13,6 +13,11 @@ public sealed class Settings
     public bool Maximized { get; set; }
     public int SelectedTab { get; set; }
     public bool OnlyBackground { get; set; }
+    public bool LightTheme { get; set; }
+    public string? StartupSort { get; set; }
+    public bool StartupDescending { get; set; }
+    public string? ProcessSort { get; set; }
+    public bool ProcessDescending { get; set; } = true;
     public bool GroupAutostart { get; set; } = true;
     public int ProcessRefreshSeconds { get; set; } = 3;
 }
@@ -28,6 +33,7 @@ public static class SettingsService
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
@@ -52,6 +58,6 @@ public static class SettingsService
             Directory.CreateDirectory(Dir);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(s, Options));
         }
-        catch { /* не критично, если не сохранилось */ }
+        catch (Exception ex) { Logger.Error("Сохранение настроек", ex); }
     }
 }
