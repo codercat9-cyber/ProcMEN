@@ -185,6 +185,8 @@
                                             <CheckBox Grid.Column="4"
                                                       Style="{StaticResource Toggle}"
                                                       IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                      IsEnabled="{Binding CanToggle}" ToolTip="{Binding Hint}"
+                                                      ToolTipService.ShowOnDisabled="True"
                                                       Click="OnAutostartToggleClick"
                                                       Tag="{Binding}"
                                                       Margin="12,0,20,0"/>
@@ -296,6 +298,9 @@
                                             </TextBlock>
 
                                             <StackPanel Grid.Column="7" Orientation="Horizontal" Margin="12,0,20,0">
+                                                <Button Content="К службе" Tag="{Binding}" Click="OnShowService"
+                                                        Visibility="{Binding ServiceName, Converter={x:Static conv:NonEmptyToVisibilityConverter.Instance}}"
+                                                        Margin="0,0,6,0" ToolTip="Показать службу в автозагрузке"/>
                                                 <Button Content="Пауза"
                                                         Click="OnSuspendClick"
                                                         Tag="{Binding}"

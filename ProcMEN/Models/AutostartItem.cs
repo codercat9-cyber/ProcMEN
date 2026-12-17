@@ -12,7 +12,8 @@ public enum AutostartSource
     RegistryHklmRunWow6432,
     StartupFolderUser,
     StartupFolderCommon,
-    ScheduledTask
+    ScheduledTask,
+    AppService
 }
 
 public sealed class AutostartItem : INotifyPropertyChanged
@@ -24,6 +25,8 @@ public sealed class AutostartItem : INotifyPropertyChanged
     public string SourceDescription { get; init; } = "";
     public string? LocationKey { get; init; }
     public string? TaskPath { get; init; }
+    public bool CanToggle { get; init; } = true;
+    public string Hint { get; init; } = "Меняет следующий автозапуск. Уже запущенное приложение продолжит работать.";
     public BitmapSource? Icon { get; set; }
 
     private bool _isEnabled;

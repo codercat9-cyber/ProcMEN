@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Resource Include="app.ico"/>
+    <InternalsVisibleTo Include="ProcMEN.Checks"/>
   </ItemGroup>
 
   <PropertyGroup>

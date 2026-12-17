@@ -70,7 +70,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         };
         _processAutoRefresh.Tick += async (_, _) =>
         {
-            if (Tabs.SelectedIndex == 1 && !_isReloading)
+            if (Tabs.SelectedIndex == 1 && !_isReloading && !_changingStartup)
                 await ReloadProcessesQuietAsync();
         };
 
@@ -249,6 +249,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     private bool _isReloading;
+    private bool _changingStartup;
 
     // Текущая сортировка каждой вкладки: property → направление
     private string? _autoSortProp;
@@ -258,7 +259,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async System.Threading.Tasks.Task ReloadAllAsync()
     {
-        if (_isReloading) return;
+        if (_isReloading || _changingStartup) return;
         _isReloading = true;
         StatusText.Text = "сканирую...";
         RefreshButton.IsEnabled = false;
@@ -363,11 +364,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void DeleteSelected()
     {
+        if (SearchBox.IsKeyboardFocusWithin) return;
         if (Tabs.SelectedIndex == 0 && AutostartList.SelectedItem is AutostartItem a)
         {
-            OnAutostartToggleClick(
-                new CheckBox { IsChecked = a.IsEnabled, Tag = a },
-                new RoutedEventArgs());
+            if (a.IsEnabled) _ = ChangeStartupAsync(a, false);
         }
         else if (Tabs.SelectedIndex == 1 && ProcessList.SelectedItem is ProcessItem p)
         {
@@ -589,29 +589,83 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private void OnAutostartToggleClick(object sender, RoutedEventArgs e)
+    private void OnShowService(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ProcessItem p } || p.ServiceName is not string id) return;
+        Tabs.SelectedIndex = 0;
+        SearchBox.Text = id;
+        ApplyFilters();
+        UpdateCount();
+        var service = Autostart.FirstOrDefault(a => a.Source == AutostartSource.AppService && a.LocationKey == id);
+        if (service is null) { StatusText.Text = "Служба не найдена. Обнови список через F5."; return; }
+        AutostartList.SelectedItem = service;
+        AutostartList.ScrollIntoView(service);
+        StatusText.Text = $"{service.Name} · {service.Status}";
+    }
+
+    private async void OnAutostartToggleClick(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox cb || cb.Tag is not AutostartItem item) return;
-        bool target = !item.IsEnabled; // toggle по клику
+        bool target = cb.IsChecked == true;
+        cb.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateTarget();
+        await ChangeStartupAsync(item, target);
+    }
+
+    private async System.Threading.Tasks.Task ChangeStartupAsync(AutostartItem item, bool target)
+    {
+        if (!item.CanToggle || _changingStartup || target == item.IsEnabled) return;
+        if (_isReloading) { StatusText.Text = "Идёт обновление, повтори после сканирования."; return; }
+        bool service = item.Source == AutostartSource.AppService;
+        if (service)
+        {
+            if (!IsAdmin) { StatusText.Text = "Для управления службами перезапусти ProcMEN от админа."; return; }
+            string effect = item.LocationKey == "Hamachi2Svc"
+                ? "VPN отключится. Удалённое подключение через Hamachi оборвётся."
+                : "Задачи Claude Cowork могут прерваться. Сохрани работу.";
+            string question = target ? "Включить автоматический запуск и запустить службу сейчас?"
+                : $"Остановить службу и отключить её запуск до повторного включения?\n\n{effect}";
+            if (MessageBox.Show(this, question, item.Name, MessageBoxButton.YesNo,
+                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        }
+        if (target && Blocked.Any(b => string.Equals(b.ExeName, Path.GetFileName(item.ExePath), StringComparison.OrdinalIgnoreCase)))
+        {
+            StatusText.Text = "Сначала сними запрет для этого файла на вкладке «Запрет запуска».";
+            return;
+        }
+        _changingStartup = true;
+        AutostartList.IsEnabled = false;
+        StatusText.Text = $"Меняю настройки · {item.Name}";
+        string message;
         try
         {
-            AutostartService.SetEnabled(item, target);
-            item.Status = target ? "включено" : "отключено";
-            StatusText.Text = $"{item.Name} — {(target ? "включено" : "отключено")}";
-            UpdateStats();
+            await System.Threading.Tasks.Task.Run(() => AutostartService.SetEnabled(item, target));
+            item.IsEnabled = target;
+            message = service
+                ? (target ? "Служба запущена, автозапуск включён" : "Служба остановлена, запуск отключён")
+                : (target ? "Автозапуск включён" : "Автозапуск отключён. Уже запущенные процессы и службы продолжают работать");
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
-            item.Status = "нужен админ";
-            StatusText.Text = $"нет прав для {item.Name}. Нажми «Перезапустить от админа».";
-            cb.IsChecked = item.IsEnabled; // откатываем визуал
+            Logger.Error($"Автозапуск {item.Name}", ex);
+            message = "Недостаточно прав. Перезапусти ProcMEN от админа.";
         }
         catch (Exception ex)
         {
-            item.Status = "ошибка";
-            StatusText.Text = ex.Message;
-            cb.IsChecked = item.IsEnabled;
+            Logger.Error($"Автозапуск {item.Name}", ex);
+            message = ex.Message;
         }
+        finally
+        {
+            _changingStartup = false;
+            AutostartList.IsEnabled = true;
+        }
+        if (service) await ReloadAllAsync();
+        else
+        {
+            ((CollectionViewSource)FindResource("AutostartView")).View.Refresh();
+            UpdateStats();
+        }
+        StatusText.Text = $"{item.Name} — {message}";
     }
 
     private void OnSuspendClick(object sender, RoutedEventArgs e)

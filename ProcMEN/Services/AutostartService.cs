@@ -14,6 +14,7 @@ public static class AutostartService
     // ПУТИ В РЕЕСТРЕ
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunOnceKey = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+    private const string SavedOnceKey = @"Software\ProcMEN\DisabledRunOnce";
     private const string RunWow6432Key = @"Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run";
 
     private const string ApprovedRunHkcu = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -32,6 +33,8 @@ public static class AutostartService
                 "Реестр · HKCU · Run", ApprovedRunHkcu, Registry.CurrentUser);
             ReadRegistry(list, Registry.CurrentUser, RunOnceKey, AutostartSource.RegistryHkcuRunOnce,
                 "Реестр · HKCU · RunOnce", null, null);
+            ReadRegistry(list, Registry.CurrentUser, SavedOnceKey, AutostartSource.RegistryHkcuRunOnce,
+                "Реестр · HKCU · RunOnce", null, null);
             ReadRegistry(list, Registry.LocalMachine, RunKey, AutostartSource.RegistryHklmRun,
                 "Реестр · HKLM · Run", ApprovedRunHklm, Registry.LocalMachine);
             ReadRegistry(list, Registry.LocalMachine, RunWow6432Key, AutostartSource.RegistryHklmRunWow6432,
@@ -45,6 +48,7 @@ public static class AutostartService
                 "Папка · Все пользователи", Registry.LocalMachine);
 
             ReadScheduledTasks(list);
+            AppServices.AppendTo(list);
 
             return list;
         });
@@ -73,7 +77,7 @@ public static class AutostartService
                 var value = key.GetValue(name)?.ToString();
                 if (string.IsNullOrWhiteSpace(value)) continue;
 
-                var enabled = approved is null ? true : (approved.TryGetValue(name, out var en) ? en : true);
+                var enabled = subKey != SavedOnceKey && (approved is null || !approved.TryGetValue(name, out var en) || en);
                 var exe = TryExtractExe(value);
 
                 list.Add(new AutostartItem
@@ -85,7 +89,9 @@ public static class AutostartService
                     SourceDescription = description,
                     LocationKey = subKey,
                     IsEnabled = enabled,
-                    Icon = IconCache.Get(exe)
+                    Icon = IconCache.Get(exe),
+                    Status = name.Equals("LogMeIn Hamachi Ui", StringComparison.OrdinalIgnoreCase)
+                        ? "Только окно · VPN отдельно" : ""
                 });
             }
         }
@@ -102,7 +108,7 @@ public static class AutostartService
             foreach (var name in key.GetValueNames())
             {
                 if (key.GetValue(name) is byte[] bytes && bytes.Length >= 1)
-                    dict[name] = bytes[0] == 0x02; // 02 = включено, 03 = отключено
+                    dict[name] = (bytes[0] & 1) == 0;
             }
         }
         catch { }
@@ -125,6 +131,7 @@ public static class AutostartService
             foreach (var file in Directory.EnumerateFiles(folder))
             {
                 var name = Path.GetFileName(file);
+                if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                 var exe = ResolveShortcut(file) ?? file;
                 var enabled = approved.TryGetValue(name, out var en) ? en : true;
 
@@ -194,11 +201,12 @@ public static class AutostartService
                     try
                     {
                         dynamic actions = def.Actions;
-                        if (actions.Count >= 1)
+                        for (int i = 1; i <= actions.Count; i++)
                         {
-                            dynamic a = actions[1];
-                            // IExecAction.Path (ActionType == 0)
-                            try { exe = (string?)a.Path; } catch { }
+                            dynamic a = actions[i];
+                            if ((int)a.Type != 0) continue;
+                            exe = TryExtractExe((string)a.Path);
+                            if (exe is not null) break;
                         }
                     }
                     catch { }
@@ -212,7 +220,8 @@ public static class AutostartService
                         SourceDescription = "Планировщик задач",
                         TaskPath = path,
                         IsEnabled = enabled,
-                        Icon = IconCache.Get(exe)
+                        Icon = IconCache.Get(exe) ?? IconCache.Get(Path.Combine(Environment.SystemDirectory, "taskschd.dll"))
+                            ?? IconCache.Get(Environment.ProcessPath)
                     });
                 }
                 catch { }
@@ -225,7 +234,7 @@ public static class AutostartService
         catch { }
     }
 
-    private static string? TryExtractExe(string command)
+    internal static string? TryExtractExe(string command)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
         command = command.Trim();
@@ -234,9 +243,16 @@ public static class AutostartService
             int end = command.IndexOf('"', 1);
             if (end > 0) return Environment.ExpandEnvironmentVariables(command.Substring(1, end - 1));
         }
-        int space = command.IndexOf(' ');
-        var candidate = space > 0 ? command.Substring(0, space) : command;
-        try { return Environment.ExpandEnvironmentVariables(candidate); } catch { return candidate; }
+        command = Environment.ExpandEnvironmentVariables(command);
+        int endExe = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        string candidate = endExe >= 0 ? command[..(endExe + 4)] : command.Split(' ', 2)[0];
+        if (Path.GetFileName(candidate) == candidate)
+        {
+            var systemPath = Path.Combine(Environment.SystemDirectory, candidate);
+            if (File.Exists(systemPath)) return systemPath;
+            if (File.Exists(systemPath + ".exe")) return systemPath + ".exe";
+        }
+        return candidate;
     }
 
     private static string? ResolveShortcut(string path)
@@ -263,13 +279,15 @@ public static class AutostartService
     }
 
     /// <summary>
-    /// Переключает запись автозагрузки (Run/RunOnce/StartupFolder/Task).
-    /// Возвращает true при успехе, выбрасывает UnauthorizedAccessException если нет прав.
+    /// Выполняется в рабочем потоке. Модель обновляет UI после проверки записи.
     /// </summary>
     public static void SetEnabled(AutostartItem item, bool enable)
     {
         switch (item.Source)
         {
+            case AutostartSource.AppService:
+                AppServices.SetEnabled(item, enable);
+                break;
             case AutostartSource.RegistryHkcuRun:
                 SetApproved(Registry.CurrentUser, ApprovedRunHkcu, item.Name, enable);
                 break;
@@ -280,9 +298,7 @@ public static class AutostartService
                 SetApproved(Registry.LocalMachine, ApprovedRunHklm32, item.Name, enable);
                 break;
             case AutostartSource.RegistryHkcuRunOnce:
-                // RunOnce запускается однократно и Windows его удаляет. Самый честный способ отключения —
-                // удалить значение. Делаем, если enable == false; обратно вернуть уже нечем.
-                if (!enable) DeleteValue(Registry.CurrentUser, RunOnceKey, item.Name);
+                MoveOnce(item, enable);
                 break;
             case AutostartSource.StartupFolderUser:
                 SetApproved(Registry.CurrentUser, ApprovedStartupFolderHkcu, Path.GetFileName(item.Command), enable);
@@ -293,8 +309,8 @@ public static class AutostartService
             case AutostartSource.ScheduledTask:
                 SetTaskEnabled(item.TaskPath, enable);
                 break;
+            default: throw new InvalidOperationException("Неизвестный источник автозапуска");
         }
-        item.IsEnabled = enable;
     }
 
     private static void SetApproved(RegistryKey root, string subKey, string valueName, bool enable)
@@ -303,30 +319,45 @@ public static class AutostartService
             ?? throw new InvalidOperationException($"Не удалось открыть ключ {subKey}");
         var bytes = new byte[12];
         bytes[0] = enable ? (byte)0x02 : (byte)0x03;
-        // остальные байты — 0, валидная «пустая» отметка времени
+        if (!enable) BitConverter.GetBytes(DateTime.UtcNow.ToFileTimeUtc()).CopyTo(bytes, 4);
         key.SetValue(valueName, bytes, RegistryValueKind.Binary);
+        if (key.GetValue(valueName) is not byte[] saved || !saved.SequenceEqual(bytes))
+            throw new IOException("Запись автозагрузки не подтверждена");
     }
 
-    private static void DeleteValue(RegistryKey root, string subKey, string valueName)
+    private static void MoveOnce(AutostartItem item, bool enable)
     {
-        using var key = root.OpenSubKey(subKey, writable: true);
-        key?.DeleteValue(valueName, throwOnMissingValue: false);
+        using var source = Registry.CurrentUser.OpenSubKey(enable ? SavedOnceKey : RunOnceKey, writable: true)
+            ?? throw new IOException("RunOnce изменился. Обнови список.");
+        using var destination = Registry.CurrentUser.CreateSubKey(enable ? RunOnceKey : SavedOnceKey, writable: true);
+        string name = item.Name;
+        const RegistryValueOptions raw = RegistryValueOptions.DoNotExpandEnvironmentNames;
+        if (source.GetValue(name, null, raw) is not string command || !Equals(source.GetValue(name), item.Command))
+            throw new IOException("Команда RunOnce изменилась. Обнови список.");
+        if (destination.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase))
+            throw new IOException("Уже есть одноимённая запись RunOnce. Перезапись отменена.");
+        var kind = source.GetValueKind(name);
+        destination.SetValue(name, command, kind);
+        if (!Equals(destination.GetValue(name, null, raw), command) || destination.GetValueKind(name) != kind ||
+            !Equals(source.GetValue(name, null, raw), command))
+            throw new IOException("Не удалось проверить перенос RunOnce. Исходная запись сохранена.");
+        source.DeleteValue(name, throwOnMissingValue: true);
     }
 
     private static void SetTaskEnabled(string? taskPath, bool enable)
     {
-        if (string.IsNullOrWhiteSpace(taskPath)) return;
+        if (string.IsNullOrWhiteSpace(taskPath)) throw new InvalidOperationException("Нет пути к задаче");
         dynamic? svc = null;
         try
         {
             Type? t = Type.GetTypeFromProgID("Schedule.Service");
-            if (t is null) return;
+            if (t is null) throw new InvalidOperationException("Планировщик недоступен");
             svc = Activator.CreateInstance(t);
-            if (svc is null) return;
+            if (svc is null) throw new InvalidOperationException("Не удалось подключиться к планировщику");
             svc.Connect();
 
             string folder = "\\";
-            string name = taskPath;
+            string name = taskPath.TrimStart('\\');
             int slash = taskPath.LastIndexOf('\\');
             if (slash > 0)
             {
@@ -338,6 +369,8 @@ public static class AutostartService
             dynamic f = svc.GetFolder(folder);
             dynamic task = f.GetTask(name);
             task.Enabled = enable;
+            if ((bool)f.GetTask(name).Enabled != enable)
+                throw new IOException("Планировщик не подтвердил изменение");
         }
         finally
         {

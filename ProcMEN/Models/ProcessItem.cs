@@ -9,6 +9,12 @@ public sealed class ProcessItem : INotifyPropertyChanged
 {
     public int Pid { get; init; }
     public string Name { get; init; } = "";
+    public string? ServiceName => Name.ToLowerInvariant() switch
+    {
+        "hamachi-2" => "Hamachi2Svc",
+        "cowork-svc" => "CoworkVMService",
+        _ => null
+    };
     public string? ExePath { get; init; }
     public string? Description { get; init; }
     public bool HasWindow { get; init; }
