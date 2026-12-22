@@ -253,3 +253,5 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<
 ## Что ещё планируется
 
 Смотри **HANDOFF.md** — там живой список открытых хвостов.
+
+**Соавтор документации** — OpenAI Codex (Санче).
